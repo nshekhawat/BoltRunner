@@ -3,18 +3,20 @@
 import { store, save } from './store.js';
 import { PALETTES, PALETTE_IDS } from './palettes.js';
 
+export const MOODS = [['auto', "World's own"], [0, 'Dawn'], [1, 'Day'], [2, 'Sunset'], [3, 'Night']]; // numbers = index into a world's dayNight presets
 export const DEFAULTS = {
   difficulty: 'kid', startSpeed: 12,
   quality: 'auto', dynamicRes: true, reduceMotion: false, highContrast: false, palette: 'normal', showFps: false, cameraDistance: 1,
   music: 0.7, sfx: 0.9, mute: false,
   jumpKey: 'Space', holdSensitivity: 'normal',
-  sessionMinutes: 0, ghost: true, paint: 'silver', topper: 'ball', trail: 'biome', character: 'bolt',
+  sessionMinutes: 0, ghost: true, paint: 'silver', topper: 'ball', trail: 'biome', character: 'bolt', mood: 'auto',
 };
 const SCHEMA = [
   { section: 'Gameplay' },
   { key: 'difficulty', label: 'Difficulty', type: 'choice', options: [['kid', 'Kid'], ['normal', 'Normal'], ['nofail', 'No-Fail practice']], hint: 'No-Fail: bumps only cost points' },
   { key: 'startSpeed', label: 'Starting speed', type: 'choice', options: [[8, 'Gentle'], [12, 'Normal'], [16, 'Zippy']] },
   { section: 'Visual' },
+  { key: 'mood', label: 'Mood', type: 'choice', options: MOODS, hint: 'Time of day in every world' },
   { key: 'quality', label: 'Quality', type: 'choice', options: [['auto', 'Auto'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']] },
   { key: 'reduceMotion', label: 'Reduce motion', type: 'toggle', hint: 'No screen shake or camera pulses' },
   { key: 'dynamicRes', label: 'Dynamic resolution', type: 'toggle', hint: 'Lowers the render resolution for a moment when frames drop' },

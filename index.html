@@ -23,7 +23,10 @@
 <div id="loading"><div class="title">BOLT RUNNER</div><div class="bar"><div id="loadbar"></div></div><div id="loadtext">Warming up…</div></div>
 <div id="hud" hidden>
   <div id="timer">00:00.00</div>
+  <div id="sparks"></div>
+  <div id="modeline"></div>
   <div id="shields"></div>
+  <div id="toast" hidden></div>
   <div id="score"><div id="scorenum">00000</div><div id="combo"></div></div>
   <div id="powerring" hidden><svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="25" class="track"/><circle id="powerarc" cx="30" cy="30" r="25" class="arc"/></svg><span id="powericon"></span></div>
   <div id="message"></div>
@@ -41,14 +44,15 @@
     </div>
     <div id="charrow" class="row"></div>
     <p class="best">Best <b id="bestscore">00000</b> &nbsp;·&nbsp; Longest <b id="besttime">00:00.00</b></p>
+    <ul id="menugoals" class="goals"></ul>
     <p class="hint"><span>⌨️ SPACE / ↑ to jump, hold for a big jump</span><span>👆 tap to jump, hold for a big jump</span></p>
   </div>
 </div>
 <div id="select" class="overlay select" hidden>
-  <h2>Choose your world</h2>
+  <h2>Choose your run</h2>
   <div class="carousel"><div class="track"></div></div>
   <p class="prompt">← → to browse · SPACE or tap to go</p>
-  <div class="row"><button id="backbtn" class="pill">Back</button><button id="robotbtn" class="pill">🤖 My robot</button></div>
+  <div class="row"><button id="backbtn" class="pill">Back</button><button id="moodbtn" class="pill"></button><button id="robotbtn" class="pill">🤖 My robot</button></div>
   <div id="robotbar"><div class="txt"></div><div class="bar"><div></div></div></div>
 </div>
 <div id="pause" class="overlay" hidden><div class="card"><h2>Paused</h2><p class="prompt">Press P, SPACE or tap to resume</p><div class="row"><button id="pausesettings" class="pill">⚙️ Settings</button><button id="photobtn" class="pill">📷 Photo</button></div></div></div>
@@ -67,8 +71,10 @@
     <table class="stats">
       <tr><td>Distance</td><td id="e-score">00000</td><td id="e-bests"></td></tr>
       <tr><td>Time</td><td id="e-time">00:00.00</td><td id="e-bestt"></td></tr>
-      <tr><td>Cleared</td><td id="e-cleared">0</td><td></td></tr>
+      <tr><td>Cleared</td><td id="e-cleared">0</td><td id="e-sparks"></td></tr>
+      <tr id="e-extra" hidden><td id="e-xk"></td><td id="e-xv"></td><td id="e-xn"></td></tr>
     </table>
+    <ul id="endgoals" class="goals"></ul>
     <button id="againbtn" class="big">PLAY AGAIN</button>
     <button id="menubtn" class="pill">Menu</button>
   </div>

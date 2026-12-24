@@ -9,6 +9,7 @@ const LEAD = ('C5 . E5 . G5 . E5 . C5 . D5 . E5 . . . ' + 'A4 . C5 . E5 . C5 . A
 const BASS_ROOTS = ['C3', 'C3', 'F3', 'F3', 'G3', 'G3', 'A3', 'G3'];
 // Music presets named by biome audio.musicPreset: same loop, different voice, tempo, key and brightness.
 const MUSIC = { desert: { lead: 'square', bpm: 128, lp: 1800, semis: 0 }, city: { lead: 'sawtooth', bpm: 116, lp: 1100, semis: -3 }, jungle: { lead: 'triangle', bpm: 138, lp: 2600, semis: 2 }, frost: { lead: 'sine', bpm: 108, lp: 2200, semis: 5 } };
+const TUNE = ['C5', 'E5', 'G5', 'E5', 'A5', 'G5', 'E5', 'D5', 'E5', 'G5', 'D5'], ECHO_VOICE = { me: { type: 'triangle', mult: 1, dur: 0.35, g: 0.13 }, 0: { type: 'sine', mult: 0.5, dur: 0.5, g: 0.13 }, 1: { type: 'triangle', mult: 2, dur: 0.3, g: 0.05 }, 2: { type: 'sine', mult: 0.25, dur: 0.6, g: 0.2 } }; // octaves: always in tune with each other
 // Footstep timbres named by biome audio.footstepTimbre.
 const FOOT = { sand: { type: 'highpass', f: 2500, dur: 0.035, g: 0.06 }, wet: { type: 'bandpass', f: 1400, dur: 0.05, g: 0.09, q: 2 }, soft: { type: 'lowpass', f: 900, dur: 0.04, g: 0.08 }, crunch: { type: 'highpass', f: 4000, dur: 0.06, g: 0.09 } };
 
@@ -21,7 +22,7 @@ export class AudioEngine {
     this.master = ctx.createGain(); this.master.gain.value = this.muted ? 0 : C.VOLUME;
     this.comp = ctx.createDynamicsCompressor(); this.comp.threshold.value = -18; this.comp.ratio.value = 4;
     this.master.connect(this.comp).connect(ctx.destination);
-    this.sfx = ctx.createGain(); this.sfx.gain.value = this.vol.sfx; this.sfx.connect(this.master);
+    this.sfx = ctx.createGain(); this.sfx.gain.value = this.vol.sfx; this.sfx.connect(this.master); this.sfxClean = ctx.createGain(); this.sfxClean.connect(this.sfx); // tuned effects: same volume, no random pitch
     this.musicBus = ctx.createGain(); this.musicBus.gain.value = this.vol.music;
     this.musicFilter = ctx.createBiquadFilter(); this.musicFilter.type = 'lowpass'; this.musicFilter.frequency.value = 1800; this.musicFilter.Q.value = 0.7;
     this.musicBus.connect(this.musicFilter).connect(this.master);
@@ -72,6 +73,10 @@ export class AudioEngine {
       default: this.noise({ type: 'lowpass', f: 700, dur: 0.15, g: 0.2 }); this.tone({ type: 'sine', f: 140, f2: 70, dur: 0.1, g: 0.1 });
     }
   }
+  // Echo Run: each slot of the loop has a note. Your jump plays it, each echo answers in its own voice, so laps stack into a tune in the world's key.
+  echoNote(slot, voice) { if (!this.ctx) return; const f = N[TUNE[slot % TUNE.length]] * 2 ** (this.preset.semis / 12), V = ECHO_VOICE[voice] ?? ECHO_VOICE.me; this.tone({ type: V.type, f: f * V.mult, dur: V.dur, g: V.g, a: 0.01, r: V.dur * 0.7, out: this.sfxClean }); }
+  sync(n) { if (!this.ctx) return; for (let i = 0; i < n + 1; i++) this.tone({ type: 'sine', f: [N.G5, N.C6, 1318.5, 1568][i] * 2 ** (this.preset.semis / 12), t: 0.05 + i * 0.06, dur: 0.22, g: 0.07, r: 0.18, out: this.sfxClean }); }
+  spark(n) { if (!this.ctx) return; this.tone({ type: 'sine', f: [N.C5, N.D5, N.E5, N.G5, N.A5][(n - 1) % 5] * 2 * 2 ** (this.preset.semis / 12), dur: 0.12, g: 0.07, r: 0.1, out: this.sfxClean }); }
   hiss() { if (!this.ctx) return; this.noise({ type: 'highpass', f: 3500, dur: C.HAZARD_TELEGRAPH, g: 0.1, a: 0.25 }); this.tone({ type: 'sine', f: 60, f2: 90, dur: C.HAZARD_TELEGRAPH, g: 0.08, a: 0.3 }); }
   erupt() { if (!this.ctx) return; this.noise({ type: 'lowpass', f: 900, f2: 250, dur: 0.5, g: 0.22 }); this.tone({ type: 'sine', f: 90, f2: 40, dur: 0.3, g: 0.14 }); }
   uiClick() { if (!this.ctx) return; this.tone({ type: 'square', f: 880, dur: 0.05, g: 0.06 }); this.noise({ type: 'highpass', f: 6000, dur: 0.02, g: 0.04 }); }

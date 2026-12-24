@@ -11,7 +11,7 @@ import { CONFIG as C } from './config.js';
 import { makeSharedMaterials } from './textures.js';
 import { BIOMES, BIOME_IDS, buildBiome, buildBiomeSync, disposeBiome, disposeBiomeChunked, NOISE_LISTS } from './biomes/index.js';
 import { prefetch as prefetchNoise } from './noise.js';
-import { Select } from './select.js';
+import { Select, CARDS } from './select.js';
 import { Journey } from './journey.js';
 import { World } from './world.js';
 import { Particles } from './fx.js';
@@ -20,7 +20,8 @@ import { hud } from './hud.js';
 import { AudioEngine } from './audio.js';
 import { store, save } from './store.js';
 import { contrastTest } from './debug.js';
-import { Settings } from './settings.js';
+import { Settings, MOODS } from './settings.js';
+import { dayKey, dailyPlan } from './daily.js';
 import { HC } from './textures.js';
 import { setPalette } from './obstacles.js';
 import { PALETTES } from './palettes.js';
@@ -49,7 +50,7 @@ const camera = new THREE.PerspectiveCamera(C.FOV_BASE, 1, 0.1, 400);
 await progress(10, 'Polishing the robot…');
 const shared = makeSharedMaterials();
 const world = new World(scene, shared, camera, WEBGPU);
-const game = new Game(scene, shared);
+const game = new Game(scene, shared); game.crew.enabled = !WEBGPU; // echoes use a ShaderMaterial
 await progress(35, 'Painting the world…');
 let biome = null, bgOnce = false;
 let camDist = 1, quality = 'high', autoQuality = true, basePixelRatio = 1;
@@ -78,7 +79,7 @@ const bubble = new THREE.Mesh(new THREE.SphereGeometry(1.25, 24, 16), new THREE.
 // real frame). Draw everything hidden once into a 4×4 target: every pooled obstacle, pickup, orb, bubble, ghost and the gateway.
 const warmTarget = new THREE.WebGLRenderTarget(4, 4); const warmList = [];
 function warmUp(extra = null) {
-  warmList.length = 0; for (const list of Object.values(game.obstacles.pools)) for (const g of list) warmList.push(g); warmList.push(...game.obstacles.pickups, game.obstacles.power, bubble, game.ghost.group, journey.gate);
+  warmList.length = 0; for (const list of Object.values(game.obstacles.pools)) for (const g of list) warmList.push(g); warmList.push(...game.obstacles.pickups, game.obstacles.power, bubble, game.ghost.group, journey.gate, game.sparks.mesh, game.crew.root, game.crew.marks, ...game.crew.meshes);
   const tmp = extra ? new THREE.Group() : null; if (tmp) { for (const g of extra) { warmList.push(g); tmp.add(g); } scene.add(tmp); }
   const vis = warmList.map(g => g.visible); for (const g of warmList) { g.visible = true; g.traverse(o => { o.userData.fc = o.frustumCulled; o.frustumCulled = false; }); }
   const t0 = performance.now();
@@ -167,7 +168,7 @@ function updateCamera(dt) {
 }
 
 // ---- Effects hooks ----------------------------------------------------------------
-const CONFETTI = [0xff5c8a, 0x40e8ff, 0xffe27a, 0x7dff7a, 0xc07dff], ROCKET_COLORS = [0xff9a3a, 0xffe27a, 0xffffff];
+const CONFETTI = [0xff5c8a, 0x40e8ff, 0xffe27a, 0x7dff7a, 0xc07dff], SYNC_COLORS = [0x40e8ff, 0xff7ad0, 0xffd23f], SPARK_COLORS = [0xffd040, 0xffffff], ROCKET_COLORS = [0xff9a3a, 0xffe27a, 0xffffff];
 game.on('hit', o => { const P = biome.def.particles.impact; trauma = Math.min(1, trauma + C.TRAUMA_HIT); hitstop = C.HITSTOP_MS / 1000; fx.emit(0.2, 1.1, 0.3, P.n, P.colors, P.speed, P.gravity, P.life); audio.shieldLost(); audio.impact(biome.def.obstacles[o.userData.def.arch].impact); })
     .on('milestone', () => { fx.emit(0, 1.5, 0.2, 60, CONFETTI, 7, -12, 1.4); audio.milestone(); })
     .on('pickup', () => { fx.emit(0, 1.4, 0.3, 30, [0xffffff, 0x40e8ff], 5, -6, 0.9); audio.pickup(); })
@@ -215,30 +216,41 @@ const journeyHooks = {
 game.on('state', s => { if (s === 'PLAYING' && game.prevState === 'COUNTDOWN') { if (game.journey) journey.begin(biome.def.id); else journey.end(journeyHooks); } else if (s === 'CRASHED' || s === 'MENU' || s === 'SELECT') journey.end(journeyHooks); });
 
 // ---- Select screen ---------------------------------------------------------------------------------------------
-let highlightToken = 0;
+let highlightToken = 0, picking = false;
+// Which world a card runs in. Echo Run and Surprise keep the one on screen once picked.
+const worldFor = (id, browsing) => id in BIOMES ? id : id === 'journey' ? BIOME_IDS[0] : id === 'daily' ? dailyPlan(dayKey(), BIOME_IDS).biome : id === 'surprise' && browsing ? BIOME_IDS[(Math.random() * BIOME_IDS.length) | 0] : biome.def.id;
+// Mood = time of day. The player's choice, except that a Daily Run brings its own and Echo Run moves on with every lap.
+function applyMood() {
+  const want = game.kind === 'daily' ? game.plan.mood : settings.s.mood; world.startPhaseOverride = want === 'auto' ? undefined : want; const i = world.phaseIndex(); if (i === world.phase) return;
+  const env = world.bakeEnvironment(pmrem, biome.def); if (env) { world.envRT?.dispose(); world.envRT = env; scene.environment = env.texture; } world.setPhase(i); game.needBg = true;
+}
+game.on('state', s => { if (s === 'COUNTDOWN' || s === 'MENU') applyMood(); }).on('lap', n => { world.setPhase((world.phaseIndex() + n) % 4); fx.emit(0, 1.6, 0, 50, CONFETTI, 6, -10, 1.3); audio.milestone(); })
+    .on('note', o => audio.echoNote(o.slot, o.voice)).on('sync', n => { audio.sync(n); fx.emit(0, 0.6, 0.4, 14 + n * 8, SYNC_COLORS, 5, -4, 0.7); })
+    .on('spark', n => { audio.spark(n); fx.emit(0.2, game.sparks.gotY, 0.2, 5, SPARK_COLORS, 3, -4, 0.4); }).on('mission', () => audio.newBest());
 const select = new Select({
   onHighlight(card) { // build the highlighted biome behind the card's progress bar; a later highlight cancels this one
-    const id = card.id === 'journey' ? BIOME_IDS[0] : card.id === 'surprise' ? BIOME_IDS[(Math.random() * BIOME_IDS.length) | 0] : card.id;
+    const id = worldFor(card.id, true); game.kind = card.id === 'daily' ? 'daily' : 'world'; if (card.id === 'daily') game.plan = dailyPlan(dayKey(), BIOME_IDS); applyMood();
     if (biome?.def.id === id) { select.progress(1); return; }
     const token = ++highlightToken; select.progress(0);
     prepareBiome(id, p => { if (token === highlightToken) select.progress(p); }).then(inst => { if (token === highlightToken) { applyBiome(inst); select.progress(1); } else disposeBiome(inst); });
   },
   async onPick(card) {
-    if (card.id === 'surprise' || card.id === 'journey') game.runKey = card.id; else game.runKey = card.id;
-    store.biome = card.id; save();
-    const want = card.id === 'journey' ? BIOME_IDS[0] : card.id === 'surprise' ? biome.def.id : card.id;
-    if (biome?.def.id !== want) applyBiome(await prepareBiome(want));
-    game.journey = card.id === 'journey'; game.startRun(); audio.uiClick();
+    if (picking) return; picking = true; game.runKey = card.id; game.kind = card.id === 'echo' || card.id === 'daily' ? card.id : 'world'; if (game.kind === 'daily') game.plan = dailyPlan(dayKey(), BIOME_IDS);
+    store.biome = card.id; save(); const want = worldFor(card.id, false); highlightToken++; // a build still running for the highlight must not replace the world mid-run
+    try { if (biome?.def.id !== want) applyBiome(await prepareBiome(want)); } finally { picking = false; }
+    applyMood(); game.journey = card.id === 'journey'; game.startRun(); audio.uiClick();
   },
   onBack() { game.setState('MENU'); audio.uiClick(); },
 });
 game.select = select; select.i = Math.max(0, CARDS_INDEX(store.biome));
-function CARDS_INDEX(id) { return [...BIOME_IDS, 'surprise', 'journey'].indexOf(id); }
+function CARDS_INDEX(id) { return CARDS.findIndex(c => c.id === id); }
 game.on('state', s => { select.show(s === 'SELECT', store); hud.show(s !== 'SELECT'); if (s === 'SELECT') orbitT = Math.PI * 0.35; });
 
 // ---- Settings ------------------------------------------------------------------------------------------------------
-let settingsFrom = null;
+let settingsFrom = null; const moodBtn = document.getElementById('moodbtn');
+moodBtn.onclick = e => { e.stopPropagation(); const i = MOODS.findIndex(m => m[0] === settings.s.mood); settings.set('mood', MOODS[(i + 1) % MOODS.length][0]); select.idle = 0; audio.uiClick(); };
 async function autoTier() { let tier = guessTier(); if (tier !== 'low') { const fps = await probeFps(tier); if (fps < 30) tier = 'low'; else if (fps < 50 && tier === 'high') tier = 'medium'; } autoQuality = true; setQuality(tier, false); }
+const ladder = () => store.lifetime.distance + store.lifetime.bonus; // metres toward unlocks: distance run plus finished goals
 const settings = new Settings({
   apply(key, v, initial, S) {
     switch (key) {
@@ -254,13 +266,14 @@ const settings = new Settings({
       case 'mute': audio.setMuted(v); hud.muted(v); break;
       case 'music': case 'sfx': audio.setVolumes(S.s.music, S.s.sfx); break;
       case 'jumpKey': game.setKeys(v); break;
-      case 'character': game.robot.setStyle(v); game.ghost.setStyle(v); break;
+      case 'character': game.robot.setStyle(v); game.ghost.setStyle(v); game.crew.setStyle(v); break;
+      case 'mood': moodBtn.textContent = '🌗 ' + (v === 'auto' ? 'Mood' : MOODS.find(m => m[0] === v)[1]); if (!initial) applyMood(); break;
       case 'holdSensitivity': C.JUMP_MIN_HEIGHT = { short: 0.6, normal: 1.0, long: 1.6 }[v] ?? 1.0; break;
       case 'sessionMinutes': game.sessionLimit = v * 60; break;
       case 'ghost': game.ghostOn = v; break;
-      case 'paint': game.robot.setPaint(unlocked('paint', v, store.lifetime.distance) ? v : 'silver'); break;
-      case 'topper': game.robot.setTopper(unlocked('topper', v, store.lifetime.distance) ? v : 'ball'); break;
-      case 'trail': game.robot.setTrail(unlocked('trail', v, store.lifetime.distance) ? v : 'biome'); break;
+      case 'paint': game.robot.setPaint(unlocked('paint', v, ladder()) ? v : 'silver'); break;
+      case 'topper': game.robot.setTopper(unlocked('topper', v, ladder()) ? v : 'ball'); break;
+      case 'trail': game.robot.setTrail(unlocked('trail', v, ladder()) ? v : 'biome'); break;
     }
   },
   close() { settings.show(false); audio.uiClick(); },
@@ -285,7 +298,7 @@ if (params.get('latency')) { perf.enableLatency(); addEventListener('keydown', e
 // ---- My robot (cosmetics) + sticker book + photo mode ----------------------------------------------------------------
 const robotCard = document.getElementById('robotcard'), robotBody = robotCard.querySelector('.body'), robotBar = document.getElementById('robotbar');
 function renderRobotCard() {
-  const D = store.lifetime.distance, row = (kind, items, cur) => `<div class="row"><div class="lbl">${{ character: 'Character', paint: 'Paint', topper: 'Antenna topper', trail: 'Trail' }[kind]}</div><div class="ctl">${Object.entries(items).map(([id, it]) => { const ok = unlocked(kind, id, D), u = UNLOCKS.find(x => x.kind === kind && x.id === id); return `<button class="pill ${id === cur ? 'on' : ''} ${ok ? '' : 'lock'}" data-kind="${kind}" data-id="${id}" ${ok ? '' : 'disabled'}>${ok ? '' : '🔒 '}${typeof it === 'string' ? it : it.label}${ok ? '' : ` · ${u.at.toLocaleString()} m`}</button>`; }).join('')}</div></div>`;
+  const D = ladder(), row = (kind, items, cur) => `<div class="row"><div class="lbl">${{ character: 'Character', paint: 'Paint', topper: 'Antenna topper', trail: 'Trail' }[kind]}</div><div class="ctl">${Object.entries(items).map(([id, it]) => { const ok = unlocked(kind, id, D), u = UNLOCKS.find(x => x.kind === kind && x.id === id); return `<button class="pill ${id === cur ? 'on' : ''} ${ok ? '' : 'lock'}" data-kind="${kind}" data-id="${id}" ${ok ? '' : 'disabled'}>${ok ? '' : '🔒 '}${typeof it === 'string' ? it : it.label}${ok ? '' : ` · ${u.at.toLocaleString()} m`}</button>`; }).join('')}</div></div>`;
   robotBody.innerHTML = row('character', STYLES, settings.s.character) + row('paint', PAINTS, settings.s.paint) + row('topper', TOPPERS, settings.s.topper) + row('trail', TRAILS, settings.s.trail);
   const nx = nextUnlock(D); robotBar.querySelector('.txt').textContent = nx ? `Next unlock: ${labelOf(nx)} at ${nx.at.toLocaleString()} m (${D.toLocaleString()} m so far)` : 'Every cosmetic unlocked!'; robotBar.querySelector('.bar div').style.width = nx ? (100 * D / nx.at) + '%' : '100%';
 }

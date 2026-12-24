@@ -56,14 +56,16 @@ function patch(shader, material, kind) {
     // Two scales of the same map plus a low-frequency tint: no visible tiling. Wet/ice patches come from one mask shared by colour, roughness and normal.
     f = f.replace('#include <map_fragment>', `
       vec4 gN = texture2D(uNoise, vMapUv * 0.05), gM = texture2D(uNoise, vMapUv * 0.25 + 0.13);
-      float gWet = uWet * smoothstep(0.53, 0.60, gM.g * 0.6 + gN.g * 0.4);
+      float gWet = uWet * smoothstep(0.53, 0.60, gM.g * 0.6 + gN.g * 0.4), gNear = smoothstep(-5.2, -2.4, vWPos.z);
+      if (uMirror > 0.0) gWet *= 1.0 - 0.88 * gNear; // a mirroring street stays matte where the game is played: no glare under obstacles
       vec3 gC = mix(texture2D(map, vMapUv).rgb, texture2D(map, vMapUv * 0.25 + 0.37).rgb, 0.45) * (0.62 + 0.76 * mix(gN.r, gM.r, 0.35)) * (0.72 + 0.56 * texture2D(uNoise, vMapUv.yx * 3.0).g); // third, fine octave: crisp grain at the player's feet
       diffuseColor.rgb *= mix(gC, gC * uWetTint * 2.0, gWet);`);
     f = put(f, '#include <roughnessmap_fragment>', '\n roughnessFactor = mix(roughnessFactor, 0.07, gWet);');
     f = put(f, '#include <normal_fragment_maps>', '\n normal = normalize(mix(normal, nonPerturbedNormal, gWet * 0.96));');
     if (G.mirror) f = put(f, '#include <opaque_fragment>', `
       float gF = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 2.0);
-      diffuseColor.a = 1.0 - uMirror * mix(0.30, 1.0, gWet) * (0.25 + 0.75 * gF);\n`, false);
+      // Only the far side of the road mirrors: upside-down signs under the robot and the obstacles made the lane hard to read.
+      diffuseColor.a = 1.0 - uMirror * mix(0.30, 1.0, gWet) * (0.25 + 0.75 * gF) * (1.0 - gNear);\n`, false);
   }
   f = f.replace('#include <fog_fragment>', '');
   f = f.replace('#include <tonemapping_fragment>', FOG_GLSL);

@@ -1,8 +1,9 @@
 // Deterministic benchmark mode (?bench=1): seeded RNG (see seed.js), an autopilot that jumps for the robot, exactly `secs` seconds
 // of PLAYING per biome with no user input, then a JSON report of percentiles (window.bolt.bench.result / .done promise).
-// Options: secs=60 (per biome), biomes=desert,city,jungle,frostpeak,journey (journey = Journey mode, transitions counted), seed=1.
+// Options: secs=60 (per biome), biomes=desert,city,jungle,frostpeak,journey (journey = Journey mode, transitions counted; echo and daily also work), seed=1.
 import { CONFIG as C, AIRTIME } from './config.js';
 import { BIOME_IDS } from './biomes/registry.js';
+import { dailyPlan } from './daily.js';
 
 export class Bench {
   constructor(env, params) {
@@ -14,9 +15,9 @@ export class Bench {
   start() { this.env.game.setMode('nofail'); this.next(); } // No-Fail so a hit never ends the run: the workload is the same every time
   next() {
     const g = this.env.game; if (++this.i >= this.list.length) { this.state = 'done'; this.result.tier = this.env.quality(); console.log('BENCH ' + JSON.stringify(this.result)); this.resolve(this.result); return; }
-    const id = this.list[this.i], biome = id === 'journey' ? BIOME_IDS[0] : id;
+    const id = this.list[this.i], biome = BIOME_IDS.includes(id) ? id : BIOME_IDS[0];
     if (this.env.biome.def.id !== biome) this.env.switchBiome(biome);
-    g.journey = id === 'journey'; g.runKey = id; g.startRun(); this.state = 'countdown'; this.t = 0; this.env.journey.frameMax = 0; this.env.journey.log = [];
+    g.journey = id === 'journey'; g.runKey = id; g.kind = id === 'echo' || id === 'daily' ? id : 'world'; if (id === 'daily') g.plan = dailyPlan('2026-01-01', BIOME_IDS); g.startRun(); this.state = 'countdown'; this.t = 0; this.env.journey.frameMax = 0; this.env.journey.log = [];
   }
   // Called once per simulation tick (or frame before M3). Scripted input: full jump when the nearest dangerous obstacle is half an airtime away.
   tick(dt) {

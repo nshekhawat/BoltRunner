@@ -45,7 +45,7 @@ const complement = hex => { const c = new THREE.Color(hex), h = {}; c.getHSL(h);
 
 export class Obstacles {
   constructor(scene, shared, rng = Math.random) {
-    this.scene = scene; this.shared = shared; this.spawner = new Spawner(rng); this.pools = {}; this.active = []; this.biome = null; this.fit = {};
+    this.scene = scene; this.shared = shared; this.spawner = new Spawner(rng); this.pools = {}; this.active = []; this.biome = null; this.fit = {}; this.source = null; /* Echo Run: { next() } replaces the spawner */ this.fixed = false; // Daily Run: the sequence never depends on how the run is going
     this.hitboxScale = C.HITBOX_SCALE.kid;
     this.dbgMat = new THREE.MeshBasicMaterial({ color: 0xffff00, wireframe: true });
     this.outlineMat = new THREE.MeshBasicMaterial({ color: 0x1a1020, side: THREE.BackSide }); this.outlineMat.visible = false; // the cartoon outline is an accessibility aid now: High-Contrast Mode switches it on
@@ -183,7 +183,7 @@ export class Obstacles {
   // Fills ev: { passed: n, hit: obstacle|null, pickup: bool, hiss: bool, erupt: bool, beam: bool (a pickup's beam just switched on) }
   // Simulation only (fixed tick): positions live in userData.x, meshes are moved in render(). No traversal, no allocation.
   update(dt, speed, score, shields, ev, robotBoxes) {
-    ev.passed = 0; ev.hit = null; ev.pickup = false; ev.power = null; ev.hiss = false; ev.erupt = false; ev.beam = false; ev.nearMiss = 0; (ev.passedTypes ??= []).length = 0;
+    ev.passed = 0; ev.hit = null; ev.pickup = false; ev.power = null; ev.hiss = false; ev.erupt = false; ev.beam = false; ev.nearMiss = 0; ev.spawned = null; (ev.passedTypes ??= []).length = 0;
     const feet = robotBoxes.length ? robotBoxes[1].cy - robotBoxes[1].h / 2 : 1e9; // the lowest hitbox bottom: what would clip an obstacle first
     const s = this.hitboxScale;
     for (let i = this.active.length - 1; i >= 0; i--) {
@@ -214,8 +214,8 @@ export class Obstacles {
       if (u.x < C.DESPAWN_X || (d.pickup && u.passed)) { g.visible = false; this.active.splice(i, 1); this.pools[u.type].push(g); }
     }
     if (this.holding) { this.spawner.cooldown = Math.max(this.spawner.cooldown, 0.5); if (this.spawner.last) this.spawner.last.x -= speed * this.spawner.last.mult * dt; return; }
-    const type = this.spawner.tick(dt, speed, score, shields < C.SHIELDS_MAX && this.pools.pickup.length > 0, this.pools.power.length > 0 && !this.powerActive);
-    if (type) this.spawn(type);
+    const type = this.source ? this.source.next() : this.spawner.tick(dt, speed, score, (this.fixed || shields < C.SHIELDS_MAX) && this.pools.pickup.length > 0, this.pools.power.length > 0 && (this.fixed || !this.powerActive));
+    if (type && this.spawn(type)) ev.spawned = type;
   }
   // Per frame: interpolate mesh x between the previous and current tick, and run the cosmetic archetype animation with the frame dt.
   render(alpha, dt, speed) {

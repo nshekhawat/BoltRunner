@@ -61,7 +61,7 @@ export class Robot {
     // Blob shadow: one flat disc that shrinks and fades with height. Cheap on every tier (the robot casts no shadow-map shadow) and it tells the player where they will land.
     this.blob = new THREE.Mesh(new THREE.CircleGeometry(0.62, 24), new THREE.MeshBasicMaterial({ color: 0x000000, map: M.blobMap ?? null, transparent: true, opacity: 0.42, depthWrite: false })); this.blob.rotation.x = -Math.PI / 2; this.blob.position.set(0, 0.015, 0); this.blob.renderOrder = -1;
     this.foldParts(); this.setStyle('bolt');
-    this._boxes = [{}, {}, {}]; this.time = 0; this.phase = 0; this.blink = 2; this.blinkT = 0; this.glance = 0; this.sqKind = 1; this.sqT = 9; this.stumble = 0; this.wasGrounded = true; this.prevSin = 0;
+    this._boxes = [{}, {}, {}]; this.time = 0; this.phase = 0; this.blink = 2; this.blinkT = 0; this.glance = 0; this.sqKind = 1; this.sqT = 9; this.stumble = 0; this.fallS = 1; this.wasGrounded = true; this.prevSin = 0;
     this._tmp = new THREE.Vector3();
   }
 
@@ -108,7 +108,7 @@ export class Robot {
     this.sqT += dt; this.stumble = Math.max(0, this.stumble - dt);
     if (s.hitFlash > 0 && this.stumble === 0 && s.mode !== 'stumble' && !this._stumbled) { this.stumble = 0.35; }
     this._stumbled = s.hitFlash > 0;
-    let sy = 1, sx = 1, lean = 0, bob = 0;
+    let sy = 1, sx = 1, lean = 0, bob = 0; if (s.mode !== 'stumble') this.fallS = 1;
     if (s.mode === 'run' || s.mode === 'duck') {
       const rate = 2.2 + s.speed * 0.08; this.phase += dt * rate * Math.PI * 2;
       const sn = Math.sin(this.phase), cs = Math.cos(this.phase);
@@ -124,7 +124,7 @@ export class Robot {
       for (let i = 0; i < 2; i++) { const sh = this.arms[i], k = i ? 1 : -1; sh.rotation.x = THREE.MathUtils.lerp(sh.rotation.x, -0.4, 0.2); sh.rotation.z = THREE.MathUtils.lerp(sh.rotation.z, k * 1.4, 0.2); sh.userData.elbow.rotation.x = -0.3; }
       lean = 0.12 + Math.max(-0.25, Math.min(0.35, s.vy * 0.015)); this.antenna.rotation.x = -(0.6 + Math.max(-0.3, s.vy * 0.03));
     } else if (s.mode === 'stumble') {
-      lean = THREE.MathUtils.lerp(rig.rotation.x, 1.35, dt * 4); sy = THREE.MathUtils.lerp(rig.scale.y, 0.9, dt * 3);
+      lean = THREE.MathUtils.lerp(rig.rotation.x, 1.35, dt * 4); sy = this.fallS = THREE.MathUtils.lerp(this.fallS, 0.9, dt * 3); // kept apart from rig.scale, which already includes the character's build
       this.legs.forEach(h => { h.rotation.x = THREE.MathUtils.lerp(h.rotation.x, -0.4, dt * 4); h.userData.knee.rotation.x = 0.4; });
       this.arms.forEach((sh, i) => { sh.rotation.x = THREE.MathUtils.lerp(sh.rotation.x, -1.2, dt * 4); sh.rotation.z = (i ? 1 : -1) * 0.6; });
       this.antenna.rotation.x = THREE.MathUtils.lerp(this.antenna.rotation.x, 0.6, dt * 3);

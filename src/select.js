@@ -2,10 +2,13 @@
 // side cards show their palette. Keyboard ←/→/Enter, touch swipe/tap, and one-button (auto-advance, press to pick) all work.
 import { BIOMES, BIOME_IDS } from './biomes/registry.js';
 import { pad5, fmtTime } from './hud.js';
+import { dayKey, streakOf } from './daily.js';
 
 const EXTRA = [
   { id: 'surprise', displayName: 'Surprise Me', tagline: 'A random world every run', palette: { sky: 0xff7ac8, ground: 0x40e8ff } },
   { id: 'journey', displayName: 'Journey', tagline: 'Every world in one run: a new land every 700 m', palette: { sky: 0xffd23f, ground: 0x2f78d0 } },
+  { id: 'daily', displayName: 'Daily Run', tagline: 'One new course a day, the same for everyone', palette: { sky: 0xff9a3a, ground: 0x7a3fd0 } },
+  { id: 'echo', displayName: 'Echo Run', tagline: 'The road loops and your past self runs with you. Jump together!', palette: { sky: 0x40e8ff, ground: 0xff7ad0 } }, // last = one step left of the first world
 ];
 export const CARDS = [...BIOME_IDS.map(id => BIOMES[id]), ...EXTRA];
 const hex = n => '#' + n.toString(16).padStart(6, '0');
@@ -26,7 +29,7 @@ export class Select {
   }
   get card() { return CARDS[this.i]; }
   show(v, store) { this.visible = v; this.el.hidden = !v; if (v) { this.records(store); this.highlight(this.i, true); this.idle = 0; } }
-  records(store) { CARDS.forEach((c, i) => { const r = store.records?.[c.id]; this.cards[i].querySelector('.rec').innerHTML = r?.best ? `Best <b>${pad5(r.best)}</b> · <b>${fmtTime(r.bestTime)}</b>` : 'No run yet'; }); }
+  records(store) { const day = dayKey(), streak = streakOf(store.daily, day); CARDS.forEach((c, i) => { let r = store.records?.[c.id]; if (c.id === 'daily') { if (store.daily.day !== day) r = null; if (!r) { this.cards[i].querySelector('.rec').textContent = streak ? `New course! ${streak}-day streak` : 'New course today'; return; } } this.cards[i].querySelector('.rec').innerHTML = r?.best ? `Best <b>${pad5(r.best)}</b> · <b>${fmtTime(r.bestTime)}</b>` : 'No run yet'; }); }
   move(d) { this.highlight((this.i + d + CARDS.length) % CARDS.length); }
   highlight(i, force = false) {
     if (i === this.i && !force) return; this.i = i; this.idle = 0; this.auto = 0;

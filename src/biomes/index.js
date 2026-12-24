@@ -62,7 +62,7 @@ export function* buildBiome(def, shared) {
   // Far scenery never casts a shadow that reaches the lane (the sun sits on the camera side), so it stays out of the shadow pass.
   for (let i = 0; i < def.parallax.length; i++) { const L = def.parallax[i];
     const a = doubleAlongX(mergeStatic(L.makeLayer(ctx, inst.M, i)), L.len); a.position.set(-20, L.y, L.z); a.traverse(o => { o.castShadow = false; }); inst.root.add(a);
-    if (surf.mirror && i === 0) { const r = a.clone(); r.name = 'mirror'; r.scale.y = -1; for (const c of [...r.children]) if (c.material === inst.M.concrete) r.remove(c); // dull parts never read in a reflection
+    if (surf.mirror && i === 0) { const r = a.clone(); r.name = 'mirror'; r.scale.y = -1; for (const c of [...r.children]) if (c.material === inst.M.concrete || c.material === inst.M.sign || inst.M.neon?.includes(c.material)) r.remove(c); // dull parts never read in a reflection; signs and neon read too well (upside-down words beside the robot)
       r.position.set(0, 0, 0); a.add(r); } // wet-street reflection: the same merged geometry, upside down under a see-through road
     inst.layers.push({ a, par: L.speedFactor, len: L.len, def: L }); yield;
   }

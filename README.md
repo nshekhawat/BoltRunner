@@ -138,6 +138,24 @@ while the view is enclosed (about 2 ms of scene operations). Each world keeps it
 Frame time is asserted during every transition (`console.assert` if a frame exceeds 20 ms;
 `bolt.journey.frameMax` and `.log` hold the numbers).
 
+### Echo Run
+
+The road is a loop (286 u, about 22 s at first). Every lap you finish joins you as a hologram **echo** that repeats your
+own jumps, up to three at a time. Coloured marks on the road show where each echo will take off: jump inside a mark
+(±0.17 s) and you are in sync. Synced jumps score, play in harmony with the echoes, and every eighth one wins a heart back.
+Each lap adds or changes one obstacle, gets a little faster and moves the time of day on. Echoes only help: they cannot
+bump you, and a missed sync costs nothing.
+
+Echoes are keyed by distance along the loop, not time, so they still jump in the right place when a later lap is faster.
+They run the same `Player` physics as the robot. Obstacles sit on 26 u slots, which keeps the fairness gap even at the
+mode's top speed (20 u/s); hazards and chasers are left out because they do not repeat predictably.
+
+### Daily Run
+
+One course per UTC day: world, mood and obstacle order all come from the date (`src/daily.js`). For a given difficulty the
+order never depends on how the run is going, so power-ups and hearts also arrive on a fixed schedule. Playing on
+consecutive days builds a streak. Nothing is sent anywhere; there is no leaderboard.
+
 ### The health pickup
 
 ![A health pickup ahead on the road at night: a glowing white core on a white backing plate inside a neon frame, a pink pool of light beneath it, and one of the three hearts in the HUD already lost](docs/pickup.jpg)
@@ -166,7 +184,7 @@ A constant recognition layer plus a decorative shell:
 Everything on the settings screen persists in `localStorage` under `boltrunner.v2`.
 
 - Gameplay: Kid / Normal / No-Fail practice (hits only cost points), starting speed.
-- Visual: quality tier, Reduce motion (no screen shake or camera pulses), Dynamic
+- Visual: mood (each world's own time of day, or dawn / day / sunset / night everywhere; also on the select screen), quality tier, Reduce motion (no screen shake or camera pulses), Dynamic
   resolution (the render scale drops for a moment when frames are dropped), High-Contrast
   Mode (scenery desaturated 60 %, obstacles and pickup saturated, scenery bloom off),
   colourblind palettes (deuteranopia / protanopia / tritanopia), FPS, camera distance.
@@ -186,6 +204,8 @@ Everything on the settings screen persists in `localStorage` under `boltrunner.v
   Shield Bubble, Slow-Mo, Rocket Boost.
 - Characters: Bolt, Cubo, Pip and Tank share one rig and the same hitboxes; pick one on
   the title screen or in the robot panel.
+- Sparks: strung along the arc of a good jump over every other obstacle, worth 2 points each.
+- Goals: three small ones are always active (title and end cards); finishing one counts as 400 m toward the next unlock.
 - Sticker book: lifetime numbers, obstacles cleared by type, and badges.
 - Photo mode on pause: HUD hidden, drag to orbit, saves a PNG from the canvas.
 
@@ -211,7 +231,7 @@ The contract (`SCHEMA` in `schema.js`):
                                                //   hemiI, env, elev, stars, shafts, eyeLight, trail, cloud (+ optional aurora, cover = cloud amount)
   *makeMaterials(ctx),                         // generator: `yield` between expensive textures; returns the material bag M
   ground:   { makeTexture(ctx), makeNormal(ctx), scrollDetail, material,
-              surface: { relief?, wet?, wetTint?, mirror? } },  // hills beside the track (u), puddle/ice amount, their tint, wet-street reflection
+              surface: { relief?, wet?, wetTint?, mirror? } },  // hills beside the track (u), puddle/ice amount, their tint, wet-street reflection (far side of the road only: the lane stays matte so obstacles read)
   lane:     { makeTexture(ctx), width },       // transparent strip along the lane (tyre tracks, road markings, roots)
   parallax: [ { makeLayer(ctx, M, i), speedFactor, y, z, len, update?(layer, dt, t) }, ... ],  // ≥ 3
   props:    [ { make(ctx, M, i), every: [min, max], z: [min, max], count, scale?, cover?, update?(g, dt, t) }, ... ],
@@ -330,7 +350,12 @@ src/noise.js        tileable fBm, noise cache, Worker prefetch (learned per-biom
 src/noise-worker.js module Worker computing noise fields off the main thread
 src/obstacles.js    pooled obstacle meshes fitted to archetypes, collision, health pickup recognition layer, power orb
 src/journey.js      Journey scheduling, gateway of light, frame-time assertion
-src/select.js       world carousel
+src/echo.js         Echo Run rules: looping course, echo replay, sync scoring (pure, tested)
+src/echocrew.js     Echo Run visuals: instanced hologram robots and sync marks
+src/daily.js        Daily Run plan and streak (pure, tested)
+src/missions.js     the three active goals (pure, tested)
+src/sparks.js       collectible sparks
+src/select.js       run carousel: worlds, Surprise Me, Journey, Daily Run, Echo Run
 src/settings.js     settings schema, DOM, persistence
 src/cosmetics.js    paints, toppers, trails, unlock ladder
 src/stickers.js     sticker definitions
@@ -427,7 +452,7 @@ Realism pass against the previous build, Apple M3, vsync, 5 s per world. GPU p50
 | High, 1280×720, before | 7.4 / 12.4 | 10.3 / 13.5 | 7.5 / 11.7 | 7.3 / 13.3 |
 | High, 1280×720, after | 8.0 / 12.2 | 12.1 / 13.6 | 8.8 / 13.0 | 8.4 / 14.1 |
 
-Draw calls on Medium are 73–98, except the city at about 111, which is over the 100 budget (reflection, cars, street furniture).
+Draw calls on Medium are 73–98, except the city at about 116, which is over the 100 budget (reflection, cars, street furniture). Echo Run adds about 11 once echoes are out.
 The tables below predate this pass. An integrated GPU still has not been measured.
 
 ### Running the benchmark

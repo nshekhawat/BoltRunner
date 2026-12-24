@@ -1,5 +1,5 @@
 // Headless smoke test via Chrome DevTools Protocol. No deps (Node ≥22 has fetch + WebSocket).
-// usage: node check.mjs [seconds] [query] [--shot=out.png] [--keys=Space,ArrowDown] [--js="run after keys"] [--eval="js, result printed, promises awaited"] [--size=W,H] [--mobile] [--touch] [--gpu] [--uncapped] [--heap] [--cpuprofile] [--webgpu] [--url=https://host]
+// usage: node check.mjs [seconds] [query] [--shot=out.png] [--keys=Space,ArrowDown] [--js="run after keys"] [--eval="js, result printed, promises awaited"] [--size=W,H] [--mobile] [--touch] [--gpu] [--uncapped] [--heap] [--cpuprofile] [--webgpu] [--url=https://host] [--timeout=seconds]
 import { spawn, execSync } from 'node:child_process';
 import { writeFileSync, readFileSync, existsSync } from 'node:fs';
 const args = process.argv.slice(2);
@@ -9,6 +9,7 @@ const opt = k => args.find(a => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 // Ports are per run: a random HTTP port and Chrome's own choice of DevTools port (read from the profile's DevToolsActivePort file),
 // so two runs never collide and a stray Chrome from a killed run can never be picked up by mistake.
 // --url: smoke-test a deployed site instead of this working copy (no local server is started).
+const lines = [];
 const BASE = opt('url')?.replace(/\/$/, '');
 const PORT = 8800 + (process.pid % 190);
 const srv = BASE ? null : spawn('python3', ['-m', 'http.server', String(PORT)], { stdio: 'ignore' });
@@ -17,13 +18,15 @@ const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chro
   '--headless=new', ...(args.includes('--gpu') ? [] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), `--window-size=${opt('size') ?? '1280,720'}`, // --gpu: real GPU (frame-time checks)
   '--no-first-run', '--js-flags=--expose-gc', '--enable-precise-memory-info', ...(args.includes('--uncapped') ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : []), ...(args.includes('--webgpu') ? ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU'] : []), `--user-data-dir=${PROFILE}`, '--remote-debugging-port=0', // --uncapped: no vsync, frame time = real throughput
   '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: 'ignore' });
+// A page that never answers must not hang the run: after --timeout (default: run time + 100 s, or none while a benchmark is awaited) print what was logged, clean up, exit 3.
+const LIMIT = +(opt('timeout') ?? (query.includes('bench=1') ? 0 : secs + 100));
+if (LIMIT) setTimeout(() => { console.log([...lines, `[TIMEOUT] no result after ${LIMIT} s`].join('\n')); chrome.kill(); srv?.kill(); process.exit(3); }, LIMIT * 1000).unref();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let ws, DBG = 0; for (let i = 0; i < 80 && !ws; i++) { await sleep(250); try { if (!DBG) { const f = `${PROFILE}/DevToolsActivePort`; if (!existsSync(f)) continue; DBG = +readFileSync(f, 'utf8').split('\n')[0]; } const t = await (await fetch(`http://localhost:${DBG}/json`)).json(); ws = t.find(x => x.type === 'page')?.webSocketDebuggerUrl; } catch {} }
 if (!ws) { console.error('check.mjs: Chrome did not expose a page target'); chrome.kill(); srv?.kill(); process.exit(2); }
 const sock = new WebSocket(ws); await new Promise(r => sock.onopen = r);
 let id = 0; const pending = new Map();
 const send = (method, params = {}) => new Promise(r => { pending.set(++id, r); sock.send(JSON.stringify({ id, method, params })); });
-const lines = [];
 sock.onmessage = ({ data }) => {
   const m = JSON.parse(data);
   if (m.id) return pending.get(m.id)?.(m.result), pending.delete(m.id);

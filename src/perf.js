@@ -43,7 +43,7 @@ export class Perf {
   end() {
     const cpu = performance.now() - this.cpu0;
     if (this.qOpen) { this.gl.endQuery(this.ext.TIME_ELAPSED_EXT); this.qOpen = false; this.pollGpu(); }
-    if (this.webgpu) { this.renderer.resolveTimestampsAsync?.(); this.gpuLast = this.renderer.info.render.timestamp || 0; } // WebGPU timestamp queries (trackTimestamp), one frame behind
+    if (this.webgpu) this.gpuLast = 0; // three 0.188 replaced the renderer's timestamp queries with a separate GPUTimer; not wired up for the evaluation mode
     const frame = this.lastFrame ? this.t0 - this.lastFrame : 16.7; this.lastFrame = this.t0;
     const i = this.head; this.frameMs[i] = frame; this.cpuMs[i] = cpu; this.gpuMs[i] = this.gpuLast; this.head = (i + 1) % N; this.count++;
     const r = this.recording; if (r && r.n < r.cap) { const k = r.n++; r.frame[k] = frame; r.cpu[k] = cpu; r.gpu[k] = this.gpuLast; r.calls[k] = this.renderer.info.render.calls; r.tris[k] = this.renderer.info.render.triangles; r.heap[k] = performance.memory ? performance.memory.usedJSHeapSize : 0; }
@@ -54,7 +54,7 @@ export class Perf {
     if (this.queries.length > 8) { gl.deleteQuery(this.queries.shift()); } // never let stalled queries pile up
   }
   // Rolling stats over the last N frames (for the adaptive controllers and the panel).
-  window() { const n = Math.min(N, this.count), f = n < N ? this.frameMs.subarray(0, n) : this.frameMs, c = n < N ? this.cpuMs.subarray(0, n) : this.cpuMs, g = n < N ? this.gpuMs.subarray(0, n) : this.gpuMs; const W = this._w; W.frameP95 = percentile(f, 95); W.frameP50 = percentile(f, 50); W.cpuP95 = percentile(c, 95); W.gpuP95 = this.ext || this.webgpu ? percentile(g, 95) : 0; W.n = n; return W; }
+  window() { const n = Math.min(N, this.count), f = n < N ? this.frameMs.subarray(0, n) : this.frameMs, c = n < N ? this.cpuMs.subarray(0, n) : this.cpuMs, g = n < N ? this.gpuMs.subarray(0, n) : this.gpuMs; const W = this._w; W.frameP95 = percentile(f, 95); W.frameP50 = percentile(f, 50); W.cpuP95 = percentile(c, 95); W.gpuP95 = this.ext ? percentile(g, 95) : 0; W.n = n; return W; }
   draw() {
     const w = this.window(), ms = w.frameP50, s = `${this.fps.toFixed(0)} FPS  ${ms.toFixed(1)} ms  p95 ${w.frameP95.toFixed(1)}  cpu ${w.cpuP95.toFixed(1)}${this.ext ? `  gpu ${this.gpuLast.toFixed(1)}` : ''}  ×${this.counters.scale.toFixed(2)}`;
     if (s !== this.lastTxt) { this.txt.textContent = s; this.lastTxt = s; }

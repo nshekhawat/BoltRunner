@@ -2,7 +2,6 @@ import { BENCH } from './seed.js'; // must come first: seeds Math.random in benc
 import * as THREE from 'three';
 import { Perf } from './perf.js';
 import { Bench } from './bench.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -38,7 +37,7 @@ const params = new URLSearchParams(location.search);
 // the game uses is the same object; only the renderer differs. Things that are WebGL-only here are skipped in that mode: the composer
 // (bloom), the ShaderMaterial sky (a flat sky colour instead), the pixel readback for the pickup plate and the GL timer query.
 const WEBGPU = !!params.get('webgpu'); let renderer, GPU = null;
-if (WEBGPU) { GPU = await import('three/webgpu'); renderer = new GPU.WebGPURenderer({ canvas, antialias: true, trackTimestamp: true }); await renderer.init(); console.log('webgpu backend', renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL2 fallback'); }
+if (WEBGPU) { GPU = await import('three/webgpu'); renderer = new GPU.WebGPURenderer({ canvas, antialias: true }); await renderer.init(); console.log('webgpu backend', renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL2 fallback'); }
 else renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); // antialias covers the Low tier (direct render)
 renderer.setPixelRatio(Math.min(devicePixelRatio, C.MAX_PIXEL_RATIO));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -55,12 +54,12 @@ await progress(35, 'Painting the world…');
 let biome = null, bgOnce = false;
 let camDist = 1, quality = 'high', autoQuality = true, basePixelRatio = 1;
 // Swap the whole environment. Everything the old biome owned is disposed; renderer.info.memory must return to the same numbers.
-function applyBiome(next, prebuilt = null, deferDispose = false) {
-  const old = biome; world.setBiome(next, !old); const oldGeos = game.setBiome(next, prebuilt); biome = next; bgOnce = true;
+function applyBiome(next, prebuilt = null, deferDispose = false, env = null) {
+  const old = biome; world.setBiome(next, !old, pmrem, env); const oldGeos = game.setBiome(next, prebuilt); biome = next; bgOnce = true;
   if (!prebuilt) warmUp(); // sync path (startup, select screen, debug): compile + first-draw every program now, not on the first obstacle of the run
   if (old) { const gen = disposeBiomeChunked(old, oldGeos); if (deferDispose) { const step = () => { if (!gen.next().done) idle(step); }; idle(step); } else for (const _ of gen); }
   renderer.toneMappingExposure = next.def.lighting.exposure; // per-biome exposure; bloom threshold set below (High-Contrast overrides it)
-  hud.biome(next.def); audio.setBiome(next.def.audio); if (!HC.desat.value) bloom.threshold = next.def.lighting.bloomThreshold; emissiveBoost(quality !== 'high'); for (let i = 0; i < next.layers.length; i++) next.layers[i].a.visible = quality !== 'low' || i < 2; return next;
+  hud.biome(next.def); audio.setBiome(next.def.audio); if (!HC.desat.value) bloom.threshold = next.def.lighting.bloomThreshold; emissiveBoost(quality !== 'high'); setDetail(); return next;
 }
 const switchBiome = id => { const inst = applyBiome(buildBiomeSync(BIOMES[id], shared)); rememberNoise(id); return inst; }; // synchronous (startup, debug)
 // Chunked build on idle time: one generator step per idle callback so the frame never stalls. Resolves with the built instance.
@@ -72,6 +71,7 @@ async function prepareBiome(id, onProgress) {
 }
 function rememberNoise(id) { const l = NOISE_LISTS[id]; if (l && JSON.stringify(store.noise[id]) !== JSON.stringify(l)) { store.noise[id] = l; save(); } }
 const fx = new Particles(scene, shared.textures.dot);
+const dust = new Particles(scene, shared.textures.puff, 120, true);
 const journey = new Journey(scene, shared);
 const bubble = new THREE.Mesh(new THREE.SphereGeometry(1.25, 24, 16), new THREE.MeshStandardMaterial({ color: 0x8fd0ff, emissive: 0x3080ff, emissiveIntensity: 0.6, transparent: true, opacity: 0.28, roughness: 0.2, depthWrite: false })); bubble.visible = false; scene.add(bubble);
 // Programs compile on first draw (and the GPU process links them asynchronously, so even renderer.compile() leaves a stall for the first
@@ -91,7 +91,7 @@ function warmUp(extra = null) {
 const audio = new AudioEngine();
 await progress(70, 'Bouncing light around…');
 const pmrem = new (WEBGPU ? GPU.PMREMGenerator : THREE.PMREMGenerator)(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; pmrem.dispose();
+// each world bakes its own sky into it (World.bakeEnvironment)
 await progress(85, 'Checking your graphics…');
 // Quality tier: URL override > saved choice > GPU heuristic refined by a 1-second FPS probe.
 function guessTier() {
@@ -112,7 +112,8 @@ async function probeFps(tier) {
 // MSAA on the composer's target replaces the SMAA pass: better edges for a fraction of the cost (one resolve instead of three full-screen passes).
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: THREE.HalfFloatType }));
 const renderPass = new RenderPass(scene, camera);
-const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.4, 0.45, 1.15); // threshold above any lit albedo: only emissives bloom
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0.55, 1.15); // threshold above any lit albedo: only emissives bloom
+{ const full = bloom.setSize.bind(bloom); bloom.setSize = (w, h) => full(w / 2, h / 2); } // the glow is a wide blur: half resolution looks the same for a quarter of the fill
 const output = new OutputPass();
 composer.addPass(renderPass); composer.addPass(bloom); composer.addPass(output); // vignette: a CSS radial gradient over the canvas (#vignette), composited by the browser — no full-screen pass
 const usesComposer = () => quality === 'high' && !WEBGPU; // only bloom needs the render-target chain; Medium and Low draw straight to the canvas with browser MSAA
@@ -120,13 +121,19 @@ switchBiome(params.get('biome') in BIOMES ? params.get('biome') : 'desert');
 // Emissives read without bloom: when the bloom pass is off, every emissive material glows a little harder so neon still pops.
 // Scenery only: the pickup's brightness is part of its measured contrast guarantee, so obstacle-kind materials are left alone.
 function emissiveBoost(on) { scene.traverse(o => { const m = o.material; if (!m || !m.emissive || !(m.emissiveIntensity > 0.5) || m.userData.hc === 'obstacle') return; if (m.userData.ei === undefined) m.userData.ei = m.emissiveIntensity; m.emissiveIntensity = m.userData.ei * (on ? 1.35 : 1); }); }
+// Per-tier scenery detail: the farthest parallax strip, ground cover and the wet-street mirror are the first things Low gives up.
+function setDetail() {
+  const B = world.biome; if (!B) return; const low = quality === 'low';
+  for (let i = 0; i < B.layers.length; i++) { const a = B.layers[i].a; a.visible = !low || i < 2; const m = a.getObjectByName('mirror'); if (m) { m.visible = !low; } }
+  for (const P of B.props) if (P.def.cover) P.band.visible = !low;
+  if (B.groundMat.userData.ground?.mirror) B.groundMat.transparent = !low;
+}
 function applyTier(q) {
   quality = q; hud.quality(q, autoQuality);
   bloom.enabled = q === 'high'; renderer.shadowMap.enabled = q !== 'low'; emissiveBoost(q !== 'high');
   world.sun.castShadow = q !== 'low'; world.sun.shadow.mapSize.setScalar(q === 'high' ? 1024 : 512); if (!WEBGPU && world.sun.shadow.map) { world.sun.shadow.map.dispose(); world.sun.shadow.map = null; }
   scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
-  fx.budget = q === 'low' ? 0.4 : 1; world.shaftsAllowed = q !== 'low'; if (world.cur) world.applyState();
-  for (let i = 0; i < (world.biome?.layers.length ?? 0); i++) world.biome.layers[i].a.visible = q !== 'low' || i < 2; // Low: the farthest parallax layer is skipped
+  fx.budget = dust.budget = q === 'low' ? 0.4 : 1; setDetail(); world.shaftsAllowed = q !== 'low'; if (world.cur) world.applyState();
   basePixelRatio = Math.min(devicePixelRatio, q === 'low' ? 1 : matchMedia('(pointer: coarse)').matches ? C.MOBILE_PIXEL_RATIO : C.MAX_PIXEL_RATIO); applyScale(qc.scale);
   if (biome) warmUp(); // programs differ per tier (shadows, screen vs render target): re-warm so the first frames of a run compile nothing
 }
@@ -164,12 +171,12 @@ const CONFETTI = [0xff5c8a, 0x40e8ff, 0xffe27a, 0x7dff7a, 0xc07dff], ROCKET_COLO
 game.on('hit', o => { const P = biome.def.particles.impact; trauma = Math.min(1, trauma + C.TRAUMA_HIT); hitstop = C.HITSTOP_MS / 1000; fx.emit(0.2, 1.1, 0.3, P.n, P.colors, P.speed, P.gravity, P.life); audio.shieldLost(); audio.impact(biome.def.obstacles[o.userData.def.arch].impact); })
     .on('milestone', () => { fx.emit(0, 1.5, 0.2, 60, CONFETTI, 7, -12, 1.4); audio.milestone(); })
     .on('pickup', () => { fx.emit(0, 1.4, 0.3, 30, [0xffffff, 0x40e8ff], 5, -6, 0.9); audio.pickup(); })
-    .on('land', () => { trauma = Math.min(1, trauma + C.TRAUMA_LAND); fx.emit(0, 0.05, 0.2, 10, biome.def.particles.trail.colors, 3, -8, 0.5, 0.4); audio.land(biome.def.audio.footstepTimbre); })
+    .on('land', () => { trauma = Math.min(1, trauma + C.TRAUMA_LAND); dust.emit(0, 0.12, 0.2, 14, biome.def.particles.trail.colors, 3.2, 0.5, 0.9, 0.3); audio.land(biome.def.audio.footstepTimbre); })
     .on('nearMiss', () => { audio.whoosh(); hud.message('close!', 0.5, false, true); })
     .on('speedTier', () => { anticip = C.ANTICIPATION_LEAD; audio.sweep(C.ANTICIPATION_LEAD); })
     .on('erupt', () => { const v = game.obstacles.active.find(o => o.userData.def.telegraph && o.userData.phase === 2); if (v) fx.emit(v.position.x, 0.5, 0, 30, [0xffffff, 0xe0f0ff], 4, 3, 1.2, 0.3); audio.erupt(); })
     .on('tutorial', () => audio.pickup())
-    .on('jump', () => audio.jump()).on('step', s => audio.step(s, biome.def.audio.footstepTimbre)).on('hiss', () => audio.hiss())
+    .on('jump', () => audio.jump()).on('step', s => { audio.step(s, biome.def.audio.footstepTimbre); if (game.player.grounded) dust.emit(-0.25, 0.08, 0.2, 2, biome.def.particles.trail.colors, 1.3, 0.6, 0.7, 0.3); }).on('hiss', () => audio.hiss())
     .on('countdown', i => audio.countdown(i)).on('click', () => audio.uiClick()).on('newbest', () => audio.newBest())
     .on('state', s => { if (s === 'PLAYING') audio.startMusic(); else if (s === 'CRASHED' || s === 'MENU') audio.stopMusic(); console.log('state', s); })
     .on('crashed', s => console.log('crashed', JSON.stringify(s)));
@@ -196,12 +203,13 @@ async function preparePending(id) {
   const tmp = new THREE.Group(); for (const g of groups) { g.visible = true; tmp.add(g); } await compileFor(tmp); for (const g of groups) tmp.remove(g); // link programs without blocking (KHR_parallel_shader_compile)…
   await new Promise(r => idle(r)); warmUp(groups); // …then draw everything once, hidden, in an idle slot: uploads + first draw, so the swap frame compiles nothing
   for (const g of groups) if (g !== inst.root) g.visible = false;
-  return { inst, pools };
+  await new Promise(r => idle(r)); const env = world.bakeEnvironment(pmrem, inst.def);
+  return { inst, pools, env };
 }
 const journeyHooks = {
   prepare: preparePending,
-  swap: p => { applyBiome(p.inst, p.pools, true); hud.message(p.inst.def.displayName, 1.6, false, true); },
-  discard: p => { if (p.pools) for (const g of Object.values(p.pools.pools).flat()) g.traverse(o => o.geometry?.dispose()); if (p.inst) disposeBiome(p.inst); },
+  swap: p => { applyBiome(p.inst, p.pools, true, p.env); hud.message(p.inst.def.displayName, 1.6, false, true); },
+  discard: p => { p.env?.dispose(); if (p.pools) for (const g of Object.values(p.pools.pools).flat()) g.traverse(o => o.geometry?.dispose()); if (p.inst) disposeBiome(p.inst); },
   hold: (v, exitX) => game.obstacles.hold(v, exitX), last: () => game.obstacles.spawner.last, accent: id => BIOMES[id].palette.accent,
 };
 game.on('state', s => { if (s === 'PLAYING' && game.prevState === 'COUNTDOWN') { if (game.journey) journey.begin(biome.def.id); else journey.end(journeyHooks); } else if (s === 'CRASHED' || s === 'MENU' || s === 'SELECT') journey.end(journeyHooks); });
@@ -239,7 +247,7 @@ const settings = new Settings({
       case 'quality': if (initial) break; if (v === 'auto') autoTier(); else { autoQuality = false; setQuality(v, true); } break;
       case 'dynamicRes': qc.setDynamic(v); break;
       case 'reduceMotion': reduceMotion = v; break;
-      case 'highContrast': HC.desat.value = v ? 0.6 : 0; HC.sat.value = v ? 0.6 : 0; document.body.classList.toggle('hc', v); bloom.threshold = v ? 3 : biome.def.lighting.bloomThreshold; break; // bloom off for scenery: only the pickup core exceeds 3
+      case 'highContrast': HC.desat.value = v ? 0.6 : 0; HC.sat.value = v ? 0.6 : 0; game.obstacles.setOutline(v); document.body.classList.toggle('hc', v); bloom.threshold = v ? 3 : biome.def.lighting.bloomThreshold; break; // bloom off for scenery: only the pickup core exceeds 3
       case 'palette': setPalette(v); document.documentElement.style.setProperty('--heart', PALETTES[v].heart); document.documentElement.style.setProperty('--accent', PALETTES[v].accent); break;
       case 'showFps': perf.panel.hidden = !v; break;
       case 'cameraDistance': camDist = v; break;
@@ -329,7 +337,7 @@ renderer.setAnimationLoop(now => {
     const alpha = acc / TICK;
     game.frame(adv, alpha); journey.render(alpha, adv);
     world.update(adv, game.speed, game.score); game.robot.trailBright = world.trailBright;
-    fx.update(adv > 0 ? adv : dt, game.speed); updateCamera(dt);
+    fx.update(adv > 0 ? adv : dt, game.speed); dust.tint = world.dustTint; dust.update(adv, game.speed); updateCamera(dt);
     const br = biome.def.particles.breath; if (br && game.state === 'PLAYING') { breathT += dt; if (breathT > br.every) { breathT = 0; fx.emit(0.4, game.renderY + 1.55, 0.3, 5, br.colors, 0.8, 0.6, 0.9, 0.3); } }
     moodT += raw; if (moodT > 0.1) { moodT = 0; audio.setMood(Math.min(1, Math.max(0, (game.speed - C.SPEED_START) / (C.SPEED_CAP.normal - C.SPEED_START))), world.cur.stars); } // AudioParam automation ten times a second, not per frame
   }
@@ -341,7 +349,7 @@ renderer.setAnimationLoop(now => {
   // Pickup contrast plate: read the real background once per pickup (when its beam telegraphs, 2 s ahead) and once after a biome change — a readback is a pipeline flush, so never on a timer.
   if (!WEBGPU) { if (!paused && (game.needBg || bgOnce)) { game.needBg = false; bgOnce = false; game.obstacles.measureBackground(renderer, camera); } game.obstacles.pollBackground(renderer); }
   cpuMs = performance.now() - cpu0;
-  const pc = perf.counters; pc.ticks = ticks; pc.obstacles = game.obstacles.active.length; pc.particles = fx.live; pc.pooled = game.obstacles.pooledCount; pc.tier = quality; perf.end();
+  const pc = perf.counters; pc.ticks = ticks; pc.obstacles = game.obstacles.active.length; pc.particles = fx.live + dust.live; pc.pooled = game.obstacles.pooledCount; pc.tier = quality; perf.end();
 });
 window.bolt = { game, world, renderer, scene, camera, journey, perf, shared, qc, setQuality, switchBiome, get biome() { return biome; }, quality: () => quality, contrastTest: o => contrastTest(window.bolt, o) }; // debug handle
 // ---- Benchmark mode: no gesture needed, scripted input, JSON report on bolt.bench.done ----

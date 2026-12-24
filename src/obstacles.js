@@ -48,7 +48,8 @@ export class Obstacles {
     this.scene = scene; this.shared = shared; this.spawner = new Spawner(rng); this.pools = {}; this.active = []; this.biome = null; this.fit = {};
     this.hitboxScale = C.HITBOX_SCALE.kid;
     this.dbgMat = new THREE.MeshBasicMaterial({ color: 0xffff00, wireframe: true });
-    this.outlineMat = new THREE.MeshBasicMaterial({ color: 0x1a1020, side: THREE.BackSide });
+    this.outlineMat = new THREE.MeshBasicMaterial({ color: 0x1a1020, side: THREE.BackSide }); this.outlineMat.visible = false; // the cartoon outline is an accessibility aid now: High-Contrast Mode switches it on
+    this.pickOutline = this.outlineMat.clone(); this.pickOutline.visible = true;
     // Halo: a backing plate in the palette's complementary hue whose lightness is the inverse of the scene's (dark on bright days, bright at night),
     // drawn with depth test off so it shows through fog, rain, snow and dust. This is the contrast guarantee.
     this.haloMat = new THREE.SpriteMaterial({ map: shared.textures.disc, color: 0xffffff, transparent: true, depthTest: false, depthWrite: false, opacity: 1, fog: false });
@@ -72,7 +73,7 @@ export class Obstacles {
     const core = new THREE.Mesh(PICK.coreGeo, PICK.core); core.name = 'core'; core.userData.keep = true; core.renderOrder = 12; body.add(core);
     const ring = new THREE.Mesh(PICK.ringGeo, PICK.ring); ring.name = 'ring'; ring.userData.keep = true; ring.lookAt(VIEW_DIR); ring.renderOrder = 13; body.add(ring);
     for (let k = 0; k < 4; k++) { const knob = new THREE.Mesh(PICK.knobGeo, PICK.ring); knob.position.set(Math.cos(k * Math.PI / 2) * 0.72, Math.sin(k * Math.PI / 2) * 0.72, 0); knob.userData.keep = true; knob.renderOrder = 13; ring.add(knob); } // knobs make the spin visible
-    for (const m of [core, ring]) { const o = new THREE.Mesh(m.geometry, this.outlineMat); o.scale.setScalar(1.08); o.userData.noOutline = true; o.userData.keep = true; m.add(o); } // thin rim outline
+    for (const m of [core, ring]) { const o = new THREE.Mesh(m.geometry, this.pickOutline); o.scale.setScalar(1.08); o.userData.noOutline = true; o.userData.keep = true; m.add(o); } // thin rim outline
     const rim = new THREE.Sprite(this.rimMat); rim.scale.setScalar(2.05); rim.renderOrder = 9; body.add(rim);
     const halo = new THREE.Sprite(this.haloMat); halo.scale.setScalar(1.75); halo.name = 'halo'; halo.renderOrder = 10; body.add(halo); // draw order: beam/rim 9 → halo 10 → shell 11 → core 12 → ring 13
     const beam = new THREE.Mesh(PICK.beamGeo, this.beamMat); beam.name = 'beam'; beam.userData.keep = true; beam.position.y = 30; beam.rotation.y = 0.5; beam.renderOrder = 9; g.add(beam);
@@ -101,15 +102,14 @@ export class Obstacles {
 
   boostMaterials(root, inst) {
     const cache = (inst.hcClones ??= new Map());
-    root.traverse(o => { if (!o.isMesh || o.userData.outline) return; let c = cache.get(o.material); if (!c) { c = injectHC(o.material.clone(), 'obstacle'); cache.set(o.material, c); } o.material = c; });
+    root.traverse(o => { if (!o.isMesh || o.userData.outline) return; let c = cache.get(o.material); if (!c) { c = o.material.clone(); c.userData = { ...o.material.userData, hc: undefined }; c = injectHC(c, 'obstacle'); cache.set(o.material, c); } o.material = c; });
   }
   // Build the pools for a biome instance. A generator (one archetype per step) so Journey can do it on idle time before the swap.
   *buildPools(inst) {
     const pools = {};
     for (const type of Object.keys(DEFS)) {
       if (DEFS[type].pickup) continue; pools[type] = [];
-      for (let i = 0; i < C.POOL_PER_TYPE; i++) { const g = this.build(type, inst); g.visible = false; pools[type].push(g); }
-      yield;
+      for (let i = 0; i < C.POOL_PER_TYPE; i++) { const g = this.build(type, inst); g.visible = false; pools[type].push(g); yield; }
     }
     const shells = this.pickups.map(() => { const s = inst.def.pickup.makePickupShell(inst.ctx, inst.M); this.boostMaterials(s, inst); mergeStatic(s, this.outlineMat); addOutline(s, this.outlineMat); s.traverse(o => { o.renderOrder = 11; if (o.material?.transparent) o.material.depthWrite = false; }); return s; }); // shell sits between the halo plate and the core
     return { pools, shells };
@@ -121,7 +121,7 @@ export class Obstacles {
     for (const [type, list] of Object.entries(this.pools)) if (type !== 'pickup' && type !== 'power') for (const g of list) { collectGeometries(g, old); this.scene.remove(g); } // pickups persist; only their shell changes
     for (const g of this.active) if (g.userData.type !== 'pickup') { collectGeometries(g, old); this.scene.remove(g); }
     this.active = this.active.filter(g => g.userData.type === 'pickup');
-    this.biome = inst; this.spawner.setFlavour(inst.def.chunkWeights); this.outlineMat.color.setHex(inst.def.palette.rim); this.rimMat.color.copy(complement(inst.def.palette.sky)); this.beamMat.color.copy(this.rimMat.color); this.setBackgroundLuminance(this.sceneL); this.applyPlate(0);
+    this.biome = inst; this.spawner.setFlavour(inst.def.chunkWeights); this.outlineMat.color.setHex(inst.def.palette.rim); this.pickOutline.color.setHex(inst.def.palette.rim); this.rimMat.color.copy(complement(inst.def.palette.sky)); this.beamMat.color.copy(this.rimMat.color); this.setBackgroundLuminance(this.sceneL); this.applyPlate(0);
     const { pools, shells } = prebuilt ?? (() => { const g = this.buildPools(inst); let r; do r = g.next(); while (!r.done); return r.value; })();
     this.pools = pools; for (const list of Object.values(pools)) for (const g of list) this.scene.add(g);
     this.pickups.forEach((p, i) => { const shell = p.getObjectByName('shell'); collectGeometries(shell, old); shell.clear(); shell.add(shells[i]); p.userData.anim = animParts(p.children[0]); });
@@ -167,12 +167,13 @@ export class Obstacles {
     for (const g of this.active) { g.visible = false; this.pools[g.userData.type].push(g); }
     this.active.length = 0; this.spawner.reset(); this.powerActive = false;
   }
+  setOutline(on) { this.outlineMat.visible = on; }
   setDifficulty(mode) { this.hitboxScale = C.HITBOX_SCALE[mode]; }
   get pooledCount() { let n = 0; for (const k in this.pools) n += this.pools[k].length; return n; }
 
   spawn(type) {
     const g = this.pools[type].pop(); if (!g) return null;
-    const u = g.userData; u.t = 0; u.passed = false; u.hit = false; u.phase = 0; u.beamOn = false; u.x = u.px = C.SPAWN_X; u.minClear = 1e9;
+    const u = g.userData; u.t = 0; u.passed = false; u.hit = false; u.phase = 0; u.beamOn = false; u.x = u.px = C.SPAWN_X; u.minClear = 1e9; u.kt = 0; { const b = g.children[0]; b.rotation.z = 0; b.position.x = 0; b.position.y = u.def.fly ?? (u.def.pickup ? C.PICKUP_HEIGHT : 0); }
     g.position.set(C.SPAWN_X, 0, 0); g.visible = true;
     if (type === 'pickup') this.beamMat.opacity = 0;
     if (type === 'power') { const kinds = Object.keys(this.powerKinds), k = kinds[(this.spawner.rng() * kinds.length) | 0], K = this.powerKinds[k]; u.kind = k; const core = g.getObjectByName('core'); core.material.emissive.setHex(K.color); core.material.color.setHex(K.color); core.getObjectByName('icon').material.map = K.tex; core.getObjectByName('icon').material.needsUpdate = true; }
@@ -228,6 +229,8 @@ export class Obstacles {
       if (d.pickup) { body.position.y = C.PICKUP_HEIGHT + Math.sin(t * Math.PI * 2 * 1.2) * 0.12; u.ring.rotateZ(dt * 2.4); u.shell.rotation.y += dt * 1.2;
         if (!d.power) PICK.core.emissive.setHex(palette.core).lerp(WHITE, 0.5 + 0.5 * Math.sin(t * 6)); // white → core-colour pulse
         if (u.beamOn) beamOn = true; }
+      if (u.hit && !d.pickup && !d.telegraph) { // knocked away: a ballistic tumble with one damped bounce. Cosmetic; the hit is already resolved
+        u.kt += dt; const k = u.kt, h = 6.5 * k - 13 * k * k, k2 = k - 0.5, h2 = 2.6 * k2 - 13 * k2 * k2; body.position.x = 10 * Math.min(k, 0.9) + 2 * Math.max(0, k - 0.9); body.position.y = (d.fly ?? 0) * Math.max(0, 1 - k) + (k < 0.5 ? h : Math.max(0, h2)); body.rotation.z = -Math.min(k, 0.7) * 6.2; }
       if (d.telegraph && a.plume) { const pl = a.plume; pl.visible = u.phase === 2; if (u.phase === 2) { pl.scale.y = Math.min(1, pl.scale.y + dt * 6); pl.rotation.y += dt * 3; } else pl.scale.y = 0.05; }
       if (C.DEBUG_HITBOXES !== u.dbgOn) { u.dbgOn = C.DEBUG_HITBOXES; for (const m of u.dbg) { m.visible = C.DEBUG_HITBOXES; m.scale.set(this.hitboxScale, this.hitboxScale, 1); } }
     }

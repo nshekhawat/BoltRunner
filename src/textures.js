@@ -6,14 +6,76 @@ import * as THREE from 'three';
 // Shared uniforms: scenery materials desaturate by `desat`, obstacle/pickup materials gain `sat` extra saturation. Applied after
 // tone mapping and fog so it works in display space. Programs are shared (same injected source), so toggling costs nothing.
 export const HC = { desat: { value: 0 }, sat: { value: 0 } };
+HC.zero = { value: 0 };
+// ---- Atmosphere ------------------------------------------------------------
+// One set of uniforms shared by every scenery / obstacle / ground material (World writes them, nothing else does).
+export const ATM = { fogColor: { value: new THREE.Color() }, fogSun: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, density: { value: 0.008 }, time: { value: 0 }, scroll: { value: 0 }, noise: { value: null } };
 const HC_GLSL = `
   vec3 hcLum = vec3(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)));
   gl_FragColor.rgb = mix(gl_FragColor.rgb, hcLum, uDesat);
   gl_FragColor.rgb = clamp(mix(hcLum, gl_FragColor.rgb, 1.0 + uSat), 0.0, 1.0);`;
-function hcScenery(shader) { shader.uniforms.uDesat = HC.desat; shader.uniforms.uSat = HC.zero; shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform float uDesat, uSat;\nvoid main() {').replace('#include <premultiplied_alpha_fragment>', '#include <premultiplied_alpha_fragment>' + HC_GLSL); }
-function hcObstacle(shader) { shader.uniforms.uDesat = HC.zero; shader.uniforms.uSat = HC.sat; shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform float uDesat, uSat;\nvoid main() {').replace('#include <premultiplied_alpha_fragment>', '#include <premultiplied_alpha_fragment>' + HC_GLSL); }
-HC.zero = { value: 0 };
-export function injectHC(material, kind = 'scenery') { if (material.isShaderMaterial || material.userData.hc) return material; material.userData.hc = kind; material.onBeforeCompile = kind === 'obstacle' ? hcObstacle : hcScenery; material.needsUpdate = true; return material; }
+// Aerial perspective: denser near the ground, tinted by the sun when looking toward it. Applied in linear light BEFORE tone mapping, so
+// fogged scenery meets the sky dome at exactly the same colour on every tier (three's own fog is mixed after tone mapping on the direct path).
+const FOG_GLSL = `
+  #ifdef USE_FOG
+    vec3 aV = vWPos - cameraPosition; float aD = length(aV); aV /= aD;
+    float aO = uFogDensity * aD; aO *= aO * clamp(exp(-abs(vWPos.y) * 0.035), 0.3, 1.0);
+    vec3 aC = mix(uFogColor, uFogSun, pow(max(dot(aV, uSunDir), 0.0), 6.0) * 0.6);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, aC, 1.0 - exp(-aO));
+  #endif
+  #include <tonemapping_fragment>`;
+// Rolling relief beside the track, periodic over 200 u of scroll, exactly flat within 14 u of the lane so gameplay geometry never moves.
+const RELIEF_GLSL = `
+uniform float uScroll, uRelief;
+float relief(vec2 p) { float k = 0.0314159265, e = smoothstep(14.0, 36.0, -p.y);
+  return uRelief * e * (0.55 + 0.32 * sin(p.x * k * 4.0 + p.y * 0.17) + 0.2 * sin(p.x * k * 9.0 - p.y * 0.29) + 0.1 * sin(p.x * k * 19.0 + p.y * 0.41)); }`;
+const put = (src, at, code, after = true) => { if (!src.includes(at)) console.error(`shader hook missing: ${at}`); return src.replace(at, after ? at + code : code + at); }; // a three upgrade that renames a chunk must be loud
+function patch(shader, material, kind) {
+  const U = shader.uniforms, wind = material.userData.wind ?? 0, lit = !!material.isMeshStandardMaterial, ground = kind === 'ground', G = material.userData.ground ?? {};
+  Object.assign(U, { uDesat: kind === 'obstacle' ? HC.zero : HC.desat, uSat: kind === 'obstacle' ? HC.sat : HC.zero, uFogColor: ATM.fogColor, uFogSun: ATM.fogSun, uSunDir: ATM.sunDir, uFogDensity: ATM.density, uTime: ATM.time });
+  let v = put(shader.vertexShader, 'void main() {', 'varying vec3 vWPos; uniform float uTime;\n', false), f = put(shader.fragmentShader, 'void main() {', 'varying vec3 vWPos; uniform float uDesat, uSat, uFogDensity; uniform vec3 uFogColor, uFogSun, uSunDir;\n', false);
+  if (!material.isSpriteMaterial) v = put(v, '#include <project_vertex>', `
+    vec4 wP = vec4(transformed, 1.0);
+    #ifdef USE_INSTANCING
+      wP = instanceMatrix * wP;
+    #endif
+    vWPos = (modelMatrix * wP).xyz;`);
+  if (wind) v = put(v, '#include <begin_vertex>', `
+    { vec3 w0 = (modelMatrix * vec4(position, 1.0)).xyz; transformed.x += ${wind.toFixed(3)} * uv.y * (sin(uTime * 1.9 + w0.z * 0.7 + position.x * 0.35) + 0.5 * sin(uTime * 4.3 + position.x * 1.7)); }`);
+  if (wind) f = put(f, '#include <normal_fragment_begin>', '\n normal = normalize(vNormal); nonPerturbedNormal = normal;'); // cards carry hand-set volume normals: never flip them on back faces
+  if (lit && !ground) f = put(f, '#include <opaque_fragment>', `
+    outgoingLight = mix(outgoingLight * mix(0.42, 1.0, smoothstep(-0.05, 0.7, abs(vWPos.y))), outgoingLight, clamp(dot(totalEmissiveRadiance, vec3(1.0)), 0.0, 1.0));\n`, false); // contact occlusion: things darken where they meet the ground
+  if (ground) {
+    Object.assign(U, { uNoise: ATM.noise, uScroll: ATM.scroll, uRelief: { value: G.relief ?? 0 }, uWet: { value: G.wet ?? 0 }, uWetTint: { value: new THREE.Color(G.wetTint ?? 0x808080) }, uMirror: { value: G.mirror ?? 0 } });
+    v = put(v, 'void main() {', RELIEF_GLSL + '\n', false);
+    v = put(v, '#include <beginnormal_vertex>', `
+      vec2 rP = (modelMatrix * vec4(position, 1.0)).xz + vec2(uScroll, 0.0); float rH = relief(rP);
+      objectNormal = normalize(vec3(rH - relief(rP + vec2(1.0, 0.0)), relief(rP + vec2(0.0, 1.0)) - rH, 1.0));`);
+    v = put(v, '#include <begin_vertex>', '\n transformed.z += rH;');
+    f = put(f, 'void main() {', 'uniform sampler2D uNoise; uniform float uWet, uMirror; uniform vec3 uWetTint;\n', false);
+    // Two scales of the same map plus a low-frequency tint: no visible tiling. Wet/ice patches come from one mask shared by colour, roughness and normal.
+    f = f.replace('#include <map_fragment>', `
+      vec4 gN = texture2D(uNoise, vMapUv * 0.05), gM = texture2D(uNoise, vMapUv * 0.25 + 0.13);
+      float gWet = uWet * smoothstep(0.53, 0.60, gM.g * 0.6 + gN.g * 0.4);
+      vec3 gC = mix(texture2D(map, vMapUv).rgb, texture2D(map, vMapUv * 0.25 + 0.37).rgb, 0.45) * (0.62 + 0.76 * mix(gN.r, gM.r, 0.35)) * (0.72 + 0.56 * texture2D(uNoise, vMapUv.yx * 3.0).g); // third, fine octave: crisp grain at the player's feet
+      diffuseColor.rgb *= mix(gC, gC * uWetTint * 2.0, gWet);`);
+    f = put(f, '#include <roughnessmap_fragment>', '\n roughnessFactor = mix(roughnessFactor, 0.07, gWet);');
+    f = put(f, '#include <normal_fragment_maps>', '\n normal = normalize(mix(normal, nonPerturbedNormal, gWet * 0.96));');
+    if (G.mirror) f = put(f, '#include <opaque_fragment>', `
+      float gF = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 2.0);
+      diffuseColor.a = 1.0 - uMirror * mix(0.30, 1.0, gWet) * (0.25 + 0.75 * gF);\n`, false);
+  }
+  f = f.replace('#include <fog_fragment>', '');
+  f = f.replace('#include <tonemapping_fragment>', FOG_GLSL);
+  f = put(f, '#include <premultiplied_alpha_fragment>', HC_GLSL);
+  shader.vertexShader = v; shader.fragmentShader = f;
+}
+// kind: 'scenery' | 'obstacle' | 'ground'. userData.wind = sway amplitude (needs uv.y = 0 at the root), userData.ground = { relief, wet, wetTint, mirror }.
+export function injectHC(material, kind = 'scenery') {
+  if (material.isShaderMaterial || material.isSpriteMaterial || material.userData.hc) return material;
+  material.userData.hc = kind; material.onBeforeCompile = s => patch(s, material, kind);
+  material.customProgramCacheKey = () => `atm|${kind}|${material.userData.wind ?? 0}|${material.userData.ground?.mirror ? 1 : 0}`; material.needsUpdate = true; return material;
+}
 
 // ---- Noise (see noise.js: pure, cached, Worker-prefetched) ----------------
 import { fbm, smooth, getNoise } from './noise.js';
@@ -28,6 +90,14 @@ export function canvasTexture(size, fn, { srgb = true, repeat = 1, clamp = false
   ctx.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.repeat.set(repeat, repeat);
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4; return t;
+}
+
+// Hand-painted RGBA card (leaves, needles, grass). draw(ctx2d, size). Fully transparent texels take `bleed` so mipmaps never pull in a dark fringe.
+export function cardTexture(size, draw, bleed = [60, 80, 40]) {
+  const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d', { willReadFrequently: true }); draw(g, size);
+  const src = g.getImageData(0, 0, size, size).data, d = new Uint8Array(src.length);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { const i = (y * size + x) * 4, o = ((size - 1 - y) * size + x) * 4, a = src[i + 3]; for (let k = 0; k < 3; k++) d[o + k] = a > 8 ? src[i + k] : bleed[k]; d[o + 3] = a; }
+  const t = new THREE.DataTexture(d, size, size); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
 }
 
 // Height field → tangent-space normal map (Sobel). strength ≈ bump depth.
@@ -47,10 +117,10 @@ export const mix = (a, b, t) => a + (b - a) * t;
 export function makeSharedMaterials() {
   const S = 256, std = o => new THREE.MeshStandardMaterial(o);
   const streak = makeNoiseTexture(S, { scale: 3, octaves: 4, seed: 5, stretchY: 40 });
-  const metalMap = canvasTexture(S, (x, y) => { const v = clamp255(178 + (streak[y * S + x] - 0.5) * 50); return [v, v + 3, v + 8]; });
-  const metalRough = canvasTexture(S, (x, y) => { const v = clamp255(80 + streak[y * S + x] * 110); return [v, v, v]; }, { srgb: false });
-  const metalNormal = heightToNormal(streak, S, 0.6);
   const scratches = makeNoiseTexture(S, { scale: 40, octaves: 2, seed: 9, stretchY: 0.15 });
+  const metalMap = canvasTexture(S, (x, y) => { const v = clamp255(196 + (streak[y * S + x] - 0.5) * 22); return [v, v + 3, v + 8]; });
+  const metalRough = canvasTexture(S, (x, y) => { const v = clamp255(62 + streak[y * S + x] * 46 + scratches[y * S + x] * 30); return [v, v, v]; }, { srgb: false });
+  const metalNormal = heightToNormal(streak, S, 0.6);
   const paint = (r, g, b, seam = 64) => canvasTexture(S, (x, y) => {
     const s = scratches[y * S + x], sc = s > 0.72 ? (s - 0.72) * 260 : 0;
     const k = ((x % seam < 2) || (y % seam < 2)) ? 0.55 : 1;
@@ -58,18 +128,21 @@ export function makeSharedMaterials() {
   });
   const paintRough = canvasTexture(S, (x, y) => { const v = clamp255(120 + scratches[y * S + x] * 60); return [v, v, v]; }, { srgb: false });
   const paintNormal = heightToNormal(makeNoiseTexture(S, { scale: 40, octaves: 1, seed: 9, stretchY: 0.15 }).map(v => v > 0.72 ? v : 0.5), S, 1.2);
-  const cloudN = makeNoiseTexture(128, { scale: 3, octaves: 3, seed: 77 });
-  const cloud = canvasTexture(128, (x, y, u, v) => { const d = Math.hypot(u - 0.5, (v - 0.5) * 2.2), a = Math.max(0, 1 - d * 2) * Math.max(0, cloudN[y * 128 + x] * 1.8 - 0.4); return [255, 255, 255, clamp255(a * 255)]; }, { clamp: true });
+  const cA = makeNoiseTexture(256, { scale: 4, octaves: 6, seed: 101 }), cB = makeNoiseTexture(256, { scale: 4, octaves: 5, seed: 211 });
+  const noise = canvasTexture(256, (x, y) => { const i = y * 256 + x; return [cA[i] * 255, cB[i] * 255, 0]; }, { srgb: false }); ATM.noise.value = noise; // sky clouds + ground macro variation
+  const smoke = canvasTexture(128, (x, y, u, v) => { const n = cB[(y * 2) * 256 + x * 2], ex = Math.sin(u * Math.PI), up = Math.min(1, (1 - v) * 5) * Math.min(1, v * 2.2), a = Math.max(0, n * 2.1 - 0.62) * ex * ex * up; return [255, 255, 255, clamp255(a * 255)]; }, { clamp: true });
+  const puff = canvasTexture(64, (x, y, u, v) => { const d = Math.hypot(u - 0.5, v - 0.5) * 2, n = cA[(y * 4) * 256 + x * 4]; return [255, 255, 255, clamp255(Math.max(0, 1 - d) * Math.min(1, n * 1.7) * 255)]; }, { clamp: true });
   const shaft = canvasTexture(64, (x, y, u, v) => { const a = Math.sin(u * Math.PI) ** 2 * (1 - v) * v * 4; return [255, 240, 200, clamp255(a * 255)]; }, { clamp: true });
   const disc = canvasTexture(64, (x, y, u, v) => { const d = Math.hypot(u - 0.5, v - 0.5) * 2, a = d < 0.7 ? 1 : Math.max(0, 1 - (d - 0.7) / 0.3); return [255, 255, 255, clamp255(a * a * 255)]; }, { clamp: true }); // halo plate: solid centre, soft rim
   const dot = canvasTexture(32, (x, y, u, v) => { const d = Math.hypot(u - 0.5, v - 0.5) * 2, a = Math.max(0, 1 - d); return [255, 255, 255, clamp255(a * a * 255)]; });
   const streakTex = canvasTexture(32, (x, y, u, v) => { const a = Math.max(0, 1 - Math.abs(u - 0.5) * 6) * Math.sin(v * Math.PI); return [255, 255, 255, clamp255(a * 255)]; });
   return {
-    textures: { cloud, shaft, dot, disc, streak: streakTex, metalMap, metalRough, metalNormal, paintRough, paintNormal },
-    paint,
-    robotMetal: std({ map: metalMap, roughnessMap: metalRough, normalMap: metalNormal, normalScale: new THREE.Vector2(0.4, 0.4), color: 0xd0d6e0, roughness: 1, metalness: 0.9 }),
+    textures: { noise, smoke, puff, shaft, dot, disc, streak: streakTex, metalMap, metalRough, metalNormal, paintRough, paintNormal },
+    paint, blobMap: dot,
+    robotMetal: std({ map: metalMap, roughnessMap: metalRough, normalMap: metalNormal, normalScale: new THREE.Vector2(0.12, 0.12), color: 0xdde2ea, roughness: 1, metalness: 0.95 }),
     robotAccent: std({ map: paint(255, 138, 61, 48), roughnessMap: paintRough, normalMap: paintNormal, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 1, metalness: 0.15 }),
-    robotDark: std({ color: 0x2f3540, roughness: 0.6, metalness: 0.5 }),
-    robotEye: std({ color: 0x9ff8ff, emissive: 0x30e0ff, emissiveIntensity: 2.5, roughness: 0.3 }),
+    robotDark: std({ color: 0x1d2128, roughness: 0.55, metalness: 0.35 }),
+    robotGlass: std({ color: 0x05070a, roughness: 0.06, metalness: 0.4 }),
+    robotEye: std({ color: 0x9ff8ff, emissive: 0x30e0ff, emissiveIntensity: 1.9, roughness: 0.3 }),
   };
 }

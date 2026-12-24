@@ -6,11 +6,12 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), KEEP = ['position', 'normal', 'uv'];
-function normalise(geo) {
+function normalise(geo, colors) {
   let g = geo.index ? geo.toNonIndexed() : geo.clone();
-  for (const k of Object.keys(g.attributes)) if (!KEEP.includes(k)) g.deleteAttribute(k);
+  for (const k of Object.keys(g.attributes)) if (!KEEP.includes(k) && !(colors && k === 'color')) g.deleteAttribute(k);
   if (!g.attributes.normal) g.computeVertexNormals();
   if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+  if (colors && !g.attributes.color) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));
   g.clearGroups(); return g;
 }
 // Doubles a merged strip along x so a single mesh wraps seamlessly: content [period][period], shifted back by `len` when it scrolls past.
@@ -29,8 +30,8 @@ export function mergeStatic(root, outlineMat = null, outlineScale = 1.06) {
   root.traverse(o => {
     if (!o.isMesh || o.name || o.userData.noMerge || o.userData.keep || o.isInstancedMesh || o.isSprite || Array.isArray(o.material) || o.children.length) return;
     _m.multiplyMatrices(_inv, o.matrixWorld);
-    const local = normalise(o.geometry);
-    if (outlineMat && !o.userData.noOutline) outline.push(local.clone().scale(outlineScale, outlineScale, outlineScale).applyMatrix4(_m));
+    const local = normalise(o.geometry, o.material.vertexColors);
+    if (outlineMat && !o.userData.noOutline) outline.push((o.material.vertexColors ? local.clone().deleteAttribute('color') : local.clone()).scale(outlineScale, outlineScale, outlineScale).applyMatrix4(_m));
     local.applyMatrix4(_m);
     let e = byMat.get(o.material); if (!e) byMat.set(o.material, e = { list: [], cast: false, recv: false });
     e.list.push(local); e.cast ||= o.castShadow; e.recv ||= o.receiveShadow; victims.push(o);

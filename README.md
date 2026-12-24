@@ -9,8 +9,8 @@ failure states.
 
 | | |
 |:---|:---|
-| ![Sunset Canyon: Bolt at the top of a jump over a cluster of cacti, red mesas and light shafts behind](docs/desert.jpg)<br>**Sunset Canyon** — a cactus cluster, cleared at the top of the arc | ![Neon City: Bolt hurdling a delivery drone on wet asphalt at night, lit tower windows and rain behind](docs/city.jpg)<br>**Neon City** — rain, wet asphalt and a delivery drone to hurdle |
-| ![Temple Jungle: Bolt above a rolling stone boulder, temple pillars and trees in green fog](docs/jungle.jpg)<br>**Temple Jungle** — a boulder that rolls faster than the world scrolls | ![Frost Peak: Bolt jumping an icicle spike between snowy pines and mountain peaks](docs/frostpeak.jpg)<br>**Frost Peak** — an icicle spike between the pines |
+| ![Sunset Canyon: Bolt at the top of a jump over a cluster of cacti, eroded red mesas in low sun behind](docs/desert.jpg)<br>**Sunset Canyon** — a cactus cluster, cleared at the top of the arc | ![Neon City: Bolt hurdling a delivery drone on wet asphalt at night, shopfronts and neon signs mirrored in the road](docs/city.jpg)<br>**Neon City** — rain, wet asphalt and a delivery drone to hurdle |
+| ![Temple Jungle: Bolt above a rolling stone boulder, temple pillars and leafy trees in morning haze](docs/jungle.jpg)<br>**Temple Jungle** — a boulder that rolls faster than the world scrolls | ![Frost Peak: Bolt jumping an icicle spike between snowy pines and mountain peaks](docs/frostpeak.jpg)<br>**Frost Peak** — an icicle spike between the pines |
 
 Every screenshot here is reproducible: `sh docs/capture.sh` replays the same seeded runs and
 freezes each one on the same frame.
@@ -204,15 +204,17 @@ The contract (`SCHEMA` in `schema.js`):
 {
   id, displayName, tagline,
   palette:  { sky, fog, ground, accent, rim, obstacleTints[] },       // hex numbers
-  lighting: { keyColor, keyIntensity, hemiSky, hemiGround, fogDensity, exposure, bloomThreshold },
+  lighting: { keyColor, keyIntensity, hemiSky, hemiGround, fogDensity, exposure, bloomThreshold, sunAz? },   // sunAz: sun azimuth in radians
+  envGlow?: [hex, ...],                        // coloured panels baked into the environment (neon)
   startPhase,                                  // index into dayNight the world opens on
   dayNight: [dawn, noon, dusk, night],         // lighting presets (only startPhase is shown; the others are kept for Journey blends and tools): top, horizon, fog, sun, sunI, hemiSky, hemiGround,
-                                               //   hemiI, env, elev, stars, shafts, eyeLight, trail, cloud (+ optional aurora)
+                                               //   hemiI, env, elev, stars, shafts, eyeLight, trail, cloud (+ optional aurora, cover = cloud amount)
   *makeMaterials(ctx),                         // generator: `yield` between expensive textures; returns the material bag M
-  ground:   { makeTexture(ctx), makeNormal(ctx), makeRoughness?(ctx), scrollDetail, material },
+  ground:   { makeTexture(ctx), makeNormal(ctx), scrollDetail, material,
+              surface: { relief?, wet?, wetTint?, mirror? } },  // hills beside the track (u), puddle/ice amount, their tint, wet-street reflection
   lane:     { makeTexture(ctx), width },       // transparent strip along the lane (tyre tracks, road markings, roots)
   parallax: [ { makeLayer(ctx, M, i), speedFactor, y, z, len, update?(layer, dt, t) }, ... ],  // ≥ 3
-  props:    [ { make(ctx, M, i), every: [min, max], z: [min, max], count, scale?, update?(g, dt, t) }, ... ],
+  props:    [ { make(ctx, M, i), every: [min, max], z: [min, max], count, scale?, cover?, update?(g, dt, t) }, ... ],
   particles: { ambient: [ { count, color, size, vel, area: {x, y, z}, opacity?, texture?, sway?, scroll?, blink?, additive? } ],
                impact: { colors, n, speed, gravity, life }, trail: { colors }, breath?: { colors, every } },
   obstacles: { small, tall, wide, flyer, hazard, chaser },   // each { makeMesh(ctx, M, type), impact: timbre }
@@ -234,7 +236,9 @@ Rules the engine enforces for you:
 - Named children get archetype animation: `spin` (rotors), `flap` (wings, `userData.side`
   and `userData.base`), `roll` (wheels, `userData.r`), `plume` (hazard eruption),
   `flicker` (blinking part).
-- `userData.noOutline` skips the rim outline (in `palette.rim`) for a mesh.
+- `userData.noOutline` skips the rim outline (in `palette.rim`) for a mesh. Outlines are only drawn in High-Contrast Mode.
+- `ctx.geo` has the natural shapes: `rock`, `range` (tileable mountain strip), `crown` / `tuft` / `conifer` (foliage cards),
+  `ribbed`, `smoke`, `car`; `ctx.leafy(map, { wind })` is the matching foliage material. `cover: true` props are hidden on Low.
 - Ambient particles must live behind or beside the lane (`area.z` ≤ −1.5), never in front.
 - Everything the instance creates is disposed on switch; `renderer.info.memory` returns to
   the same numbers.
@@ -285,7 +289,7 @@ load time and the game refuses to start if any fails.
   beats occur, the easy-after-hit and repeat rules hold).
 
 ```sh
-node --test test/      # 34 tests: physics + fixed tick, spacing maths, chunks, schema, 4 worlds × 3 difficulties × 10,000 sequences
+node --test test/*.test.js      # 34 tests: physics + fixed tick, spacing maths, chunks, schema, 4 worlds × 3 difficulties × 10,000 sequences
 node check.mjs         # headless Chrome smoke test (console errors, 404s, screenshots)
 ```
 
@@ -295,7 +299,7 @@ node check.mjs         # headless Chrome smoke test (console errors, 404s, scree
 `--touch` (drives a whole run by touch), `--gpu` (real GPU instead of SwiftShader, for
 frame-time checks), `--uncapped` (vsync off), `--heap` (live allocations by call site at the
 end: the leak hunter), `--cpuprofile` (self time by function), `--webgpu`,
-`--url=https://host` (smoke-test a deployed site instead of this working copy — no local server
+`--timeout=seconds` (hard cap: a page that never answers prints its log and exits 3), `--url=https://host` (smoke-test a deployed site instead of this working copy — no local server
 is started). Every run gets its own HTTP port and DevTools port (from Chrome's
 `DevToolsActivePort` file), so runs can overlap and a stray Chrome can never be picked up by
 mistake. Example verification commands:
@@ -332,14 +336,14 @@ src/cosmetics.js    paints, toppers, trails, unlock ladder
 src/stickers.js     sticker definitions
 src/palettes.js     pickup/heart colours incl. colourblind variants
 src/robot.js        procedural robot rig, animations, cosmetics, ghost variant
-src/world.js        lights, sky shader (sun, moon, stars, aurora), clouds, shafts, day/night blending, scrolling
-src/textures.js     noise, canvas textures, normal maps, shared materials, High-Contrast shader injection
+src/world.js        lights, sky shader (sun, moon, stars, aurora, clouds), baked sky environment, shafts, day/night blending, scrolling
+src/textures.js     noise, canvas textures, foliage cards, normal maps, shared materials, the shared shader patch (haze, ground, wind, High-Contrast)
 src/fx.js           pooled particles
 src/audio.js        Web Audio synth SFX, impact timbres, music presets, ambient beds
 src/hud.js          DOM HUD, power ring, sticker page
 src/store.js        localStorage persistence (versioned key)
 src/debug.js        contrast test harness
-src/biomes/         schema.js, registry.js, index.js (loader/disposal), desert.js, city.js, jungle.js, frostpeak.js
+src/biomes/         schema.js, registry.js, index.js (loader/disposal), geo.js (eroded rock, mountains, foliage cards, car), desert.js, city.js, jungle.js, frostpeak.js
 test/               node:test unit tests
 check.mjs           headless Chrome harness
 ```
@@ -373,8 +377,8 @@ check.mjs           headless Chrome harness
   plain loops, obstacle part animation uses lists cached at build time (no `traverse`).
 - **Draw calls**: everything static is merged per material (`mergeStatic`): each obstacle
   and pickup shell is one mesh per material plus one merged back-face outline; each parallax
-  layer holds two periods in one mesh; each prop type is one scrolling band; clouds are one
-  `InstancedMesh`; far scenery casts no shadow; light shafts are hidden when off; the sky is
+  layer holds two periods in one mesh; each prop type is one scrolling band; clouds live in the
+  sky shader; far scenery casts no shadow; light shafts are hidden when off; the sky is
   drawn after every other opaque object.
 - **Programs are warmed** at biome apply and at every tier change: every pooled mesh is drawn
   once, hidden, into a 4×4 target (or a 4×4 scissor on the direct path). This removed the
@@ -398,6 +402,33 @@ check.mjs           headless Chrome harness
   picked a tier; every change is logged to the F3 overlay with its reason.
 - **Audio**: one lookahead scheduler (25 ms interval, 120 ms ahead on the `AudioContext`
   clock); AudioParam automation for the mood filter runs at 10 Hz, not per frame.
+
+### How it looks real on that budget
+
+Realism comes from light and shape in the normal render pass, not from extra full-screen passes:
+
+- **One light story.** Each world's own sky is baked into its environment map on a world change, and the visible sun,
+  key light, shadows and haze share one direction (`lighting.sunAz`).
+- **Haze before tone mapping** (`FOG_GLSL`), thicker near the ground and tinted toward the sun. Scenery meets the sky at the same colour
+  on every tier.
+- **Ground**: three scales of one texture hide the tiling; puddles and ice share one mask across colour, roughness and
+  normal; hills rise in the vertex shader and are exactly flat within 14 u of the lane, so gameplay never changes.
+- **Wet street**: the nearest building strip is drawn again upside down under a see-through road. No render target.
+- **Contact shading** is a height term in the material shader (three.js 0.188 has no WebGL SSAO pass any more).
+- **Foliage** is alpha-tested cards with volume normals and vertex-shader wind.
+- An obstacle that hits the robot is knocked away in a tumble. It is cosmetic; the collision is already resolved.
+
+Realism pass against the previous build, Apple M3, vsync, 5 s per world. GPU p50 / p95 ms; no frame over 16.8 ms in either:
+
+| | desert | city | jungle | frost |
+|---|---|---|---|---|
+| Medium, 2560×1440, before | 5.8 / 8.5 | 5.6 / 9.8 | 5.4 / 9.9 | 5.3 / 8.8 |
+| Medium, 2560×1440, after | 6.3 / 10.8 | 7.6 / 12.9 | 7.7 / 10.7 | 5.9 / 9.7 |
+| High, 1280×720, before | 7.4 / 12.4 | 10.3 / 13.5 | 7.5 / 11.7 | 7.3 / 13.3 |
+| High, 1280×720, after | 8.0 / 12.2 | 12.1 / 13.6 | 8.8 / 13.0 | 8.4 / 14.1 |
+
+Draw calls on Medium are 73–98, except the city at about 111, which is over the 100 budget (reflection, cars, street furniture).
+The tables below predate this pass. An integrated GPU still has not been measured.
 
 ### Running the benchmark
 
@@ -495,8 +526,8 @@ static objects, object pooling, transparency/overdraw control, disposal.
 
 ### Quality tiers
 
-High (1024 px shadows, bloom through a 4× MSAA target, all particles, all layers), Medium
+High (1024 px shadows, half-resolution bloom through a 4× MSAA target, all particles, all layers), Medium
 (512 px shadows, direct render with browser MSAA, no post), Low (no shadows, direct render,
-40 % particles, two parallax layers, pixel ratio 1). Auto picks a tier from the GPU string
+40 % particles, two parallax layers, no ground cover or street reflection, pixel ratio 1). Auto picks a tier from the GPU string
 and a one-second FPS probe; the controller above adapts from there. The settings screen or
 the title-screen button overrides it.

@@ -1,10 +1,11 @@
 // Biome loader and disposal. An environment is data: adding a biome = one file + one import in registry.js.
 import * as THREE from 'three';
 import { CONFIG as C } from '../config.js';
-import { canvasTexture, makeNoiseTexture, heightToNormal, fbm, smooth, clamp255, mix, injectHC } from '../textures.js';
+import { canvasTexture, makeNoiseTexture, heightToNormal, fbm, smooth, clamp255, mix, injectHC, cardTexture } from '../textures.js';
 import { mergeStatic, doubleAlongX } from '../merge.js';
 import { beginRecording, endRecording } from '../noise.js';
 export const NOISE_LISTS = {}; // biome id → noise field keys it requested (learned on first build; main.js persists and prefetches them)
+import * as geo from './geo.js';
 export { BIOMES, BIOME_IDS } from './registry.js';
 
 const shadowed = m => { m.castShadow = true; m.receiveShadow = true; return m; };
@@ -23,9 +24,11 @@ const prim = {
 function makeCtx(shared, inst) {
   const track = t => { inst.textures.add(t); return t; };
   return {
-    THREE, prim, shared, S: 256, viewDir: new THREE.Vector3(...C.CAMERA_LOOK).sub(new THREE.Vector3(...C.CAMERA_POS)).normalize(), // chase-camera view direction (face decor toward it)
+    THREE, prim, geo, shared, S: 256, viewDir: new THREE.Vector3(...C.CAMERA_LOOK).sub(new THREE.Vector3(...C.CAMERA_POS)).normalize(), // chase-camera view direction (face decor toward it)
+    leafy: (map, o = {}) => { const { wind = 0.05, ...r } = o, m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, ...r }); m.userData.wind = wind; return m; }, // foliage card material
+    puffy: (color, opacity = 0.5) => new THREE.MeshBasicMaterial({ map: shared.textures.smoke, color, opacity, transparent: true, depthWrite: false, side: THREE.DoubleSide }), // steam / dust
     std: o => new THREE.MeshStandardMaterial(o), basic: o => new THREE.MeshBasicMaterial(o),
-    tex: { canvasTexture: (...a) => track(canvasTexture(...a)), heightToNormal: (...a) => track(heightToNormal(...a)), clone: t => { const c = new THREE.CanvasTexture(t.image); c.wrapS = t.wrapS; c.wrapT = t.wrapT; c.colorSpace = t.colorSpace; c.anisotropy = t.anisotropy; c.repeat.copy(t.repeat); return track(c); }, makeNoiseTexture, fbm, smooth, clamp255, mix },
+    tex: { canvasTexture: (...a) => track(canvasTexture(...a)), cardTexture: (...a) => track(cardTexture(...a)), heightToNormal: (...a) => track(heightToNormal(...a)), clone: t => { const c = new THREE.CanvasTexture(t.image); c.wrapS = t.wrapS; c.wrapT = t.wrapT; c.colorSpace = t.colorSpace; c.anisotropy = t.anisotropy; c.repeat.copy(t.repeat); return track(c); }, makeNoiseTexture, fbm, smooth, clamp255, mix },
     rnd: seed => () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; }, // deterministic per-biome randomness
   };
 }
@@ -46,28 +49,31 @@ export function* buildBiome(def, shared) {
   const ctx = inst.ctx = makeCtx(shared, inst); beginRecording();
   inst.M = yield* def.makeMaterials(ctx);
   // Ground plane + lane strip (one texture per step: each is a few ms once the noise fields are prefetched)
-  const gmap = def.ground.makeTexture(ctx); yield; const gnorm = def.ground.makeNormal(ctx); yield; const grough = def.ground.makeRoughness?.(ctx); yield;
-  const gopts = { ...def.ground.material }; if (grough) gopts.roughnessMap = grough; if (gopts.normalScale) gopts.normalScale = new THREE.Vector2(gopts.normalScale.x, gopts.normalScale.y);
-  inst.groundMat = new THREE.MeshStandardMaterial({ map: gmap, normalMap: gnorm, roughness: 1, metalness: 0, ...gopts });
-  for (const t of [gmap, gnorm, inst.groundMat.roughnessMap]) if (t) { t.repeat.set(40 * def.ground.scrollDetail, 12 * def.ground.scrollDetail); t.wrapS = t.wrapT = THREE.RepeatWrapping; }
-  inst.ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 120), inst.groundMat); inst.ground.rotation.x = -Math.PI / 2; inst.ground.receiveShadow = true; inst.ground.updateMatrix(); inst.ground.matrixAutoUpdate = false; inst.root.add(inst.ground);
+  const gmap = def.ground.makeTexture(ctx); yield; const gnorm = def.ground.makeNormal(ctx); yield; 
+  const gopts = { ...def.ground.material }; if (gopts.normalScale) gopts.normalScale = new THREE.Vector2(gopts.normalScale.x, gopts.normalScale.y);
+  inst.groundMat = new THREE.MeshStandardMaterial({ map: gmap, normalMap: gnorm, roughness: 1, metalness: 0, ...gopts }); const surf = inst.groundMat.userData.ground = def.ground.surface ?? {}; if (surf.mirror) inst.groundMat.transparent = true;
+  for (const t of [gmap, gnorm]) { t.anisotropy = 8; t.repeat.set(40 * def.ground.scrollDetail, 17 * def.ground.scrollDetail); t.wrapS = t.wrapT = THREE.RepeatWrapping; }
+  inst.ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 170, surf.relief ? 160 : 1, surf.relief ? 68 : 1), inst.groundMat); inst.ground.rotation.x = -Math.PI / 2; inst.ground.position.z = -55; inst.ground.renderOrder = -5; injectHC(inst.groundMat, 'ground'); // subdivided only where the shader raises relief
+  inst.ground.receiveShadow = true; inst.ground.updateMatrix(); inst.ground.matrixAutoUpdate = false; inst.root.add(inst.ground);
   const lmap = def.lane.makeTexture(ctx); lmap.repeat.set(40, 1); yield;
-  inst.laneMat = new THREE.MeshBasicMaterial({ map: lmap, transparent: true, depthWrite: false });
-  inst.lane = new THREE.Mesh(new THREE.PlaneGeometry(400, def.lane.width), inst.laneMat); inst.lane.rotation.x = -Math.PI / 2; inst.lane.position.set(0, 0.012, 0.25); inst.lane.updateMatrix(); inst.lane.matrixAutoUpdate = false; inst.root.add(inst.lane);
+  inst.laneMat = new THREE.MeshStandardMaterial({ map: lmap, transparent: true, depthWrite: false, roughness: 0.85 }); inst.laneMat.userData.ground = null;
+  inst.lane = new THREE.Mesh(new THREE.PlaneGeometry(400, def.lane.width), inst.laneMat); inst.lane.receiveShadow = true; inst.lane.renderOrder = -4; inst.lane.rotation.x = -Math.PI / 2; inst.lane.position.set(0, 0.012, 0.25); inst.lane.updateMatrix(); inst.lane.matrixAutoUpdate = false; inst.root.add(inst.lane);
   // Parallax layers: one mesh per material holding two periods of the strip, so it wraps seamlessly by jumping back one period.
   // Far scenery never casts a shadow that reaches the lane (the sun sits on the camera side), so it stays out of the shadow pass.
-  def.parallax.forEach((L, i) => {
+  for (let i = 0; i < def.parallax.length; i++) { const L = def.parallax[i];
     const a = doubleAlongX(mergeStatic(L.makeLayer(ctx, inst.M, i)), L.len); a.position.set(-20, L.y, L.z); a.traverse(o => { o.castShadow = false; }); inst.root.add(a);
-    inst.layers.push({ a, par: L.speedFactor, len: L.len, def: L });
-  });
-  yield;
+    if (surf.mirror && i === 0) { const r = a.clone(); r.name = 'mirror'; r.scale.y = -1; for (const c of [...r.children]) if (c.material === inst.M.concrete) r.remove(c); // dull parts never read in a reflection
+      r.position.set(0, 0, 0); a.add(r); } // wet-street reflection: the same merged geometry, upside down under a see-through road
+    inst.layers.push({ a, par: L.speedFactor, len: L.len, def: L }); yield;
+  }
   // Decor props: each prop type is one scrolling band (static parts merged into one mesh per material, named parts kept per item for the
   // update hooks), doubled along x like a parallax layer. Spacing, depth and scale are randomised once at build time.
   for (const P of def.props) {
     const band = new THREE.Group(), items = []; let x = 0;
-    for (let i = 0; i < P.count; i++) { const g = P.make(ctx, inst.M, i); g.position.set(x, 0, P.z[0] + Math.random() * (P.z[1] - P.z[0])); if (P.scale) g.scale.setScalar(P.scale[0] + Math.random() * (P.scale[1] - P.scale[0])); band.add(g); items.push(g); x += P.every[0] + Math.random() * (P.every[1] - P.every[0]); }
-    const len = Math.max(x, 90); mergeStatic(band); doubleAlongX(band, len); band.position.x = -20; inst.root.add(band); // ≥ 90 u so a period never repeats inside the view
-    inst.props.push({ def: P, items, band, len });
+    for (let i = 0; i < P.count; i++) { const g = P.make(ctx, inst.M, i); g.position.set(x, 0, P.z[0] + Math.random() * (P.z[1] - P.z[0])); if (P.scale) g.scale.setScalar(P.scale[0] + Math.random() * (P.scale[1] - P.scale[0])); band.add(g); items.push(g); if (i % 6 === 5) yield; x += P.every[0] + Math.random() * (P.every[1] - P.every[0]); }
+    const len = Math.max(x, 90); mergeStatic(band); doubleAlongX(band, len); if (P.update) for (const c of band.children) if (c.isGroup && !items.includes(c)) items.push(c); // the wrapped copies animate too
+    band.position.x = -20; inst.root.add(band); // ≥ 90 u so a period never repeats inside the view
+    inst.props.push({ def: P, items, band, len }); yield;
   }
   yield;
   for (const A of def.particles.ambient) { const a = makeAmbient(A, shared); inst.ambient.push(a); inst.root.add(a.pts); }

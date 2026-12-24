@@ -15,6 +15,10 @@ below are *not* like-for-like on features:
 | GPU frame time | `EXT_disjoint_timer_query_webgl2` | `trackTimestamp` + `resolveTimestampsAsync` |
 | Shadows, instancing, merged geometry, Points, Sprites, fog, tone mapping | yes | yes, unchanged |
 
+> **Since three.js 0.188:** `trackTimestamp` is gone, so this mode no longer reports GPU time; the numbers below are from 0.186.
+> The shadow-texture validation error listed under the caveats no longer occurs. The sky-baked lighting, haze, wind and ground shader
+> of the realism pass are GLSL patches and therefore WebGL-only.
+
 ## Numbers
 
 Apple M3, Chrome headless with the real GPU, 1280×720, vsync off, Medium tier, 20 s per biome, same seed

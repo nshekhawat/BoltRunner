@@ -39,10 +39,13 @@ JS
   jpg "$1"
 }
 
-shot desert     desert     3  300 wide    # cactus cluster
-shot city       city       5  600 flyer   # delivery drone
-shot jungle     jungle     9 1100 chaser  # rolling boulder
-shot frostpeak  frostpeak  4  700 tall    # icicle spike
+# Two at a time: each shot freezes on game state, not on wall-clock time, so sharing the GPU cannot change the picture.
+shot desert     desert     3  300 wide &    # cactus cluster
+shot city       city       5  600 flyer &   # delivery drone
+wait
+shot jungle     jungle     9 1100 chaser &  # rolling boulder
+shot frostpeak  frostpeak  4  700 tall &    # icicle spike
+wait
 
 # The health pickup and its telegraph beam, at night where the contrast plate goes white. A pickup
 # only spawns while a shield is missing, so the run is held at two shields; that is the state the

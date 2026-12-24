@@ -1,22 +1,22 @@
 // Desert canyon: the v1 world. Sand, terracotta mesas, warm sun, dust motes.
-const PH = { hemiI: 0.45, env: 0.45 };
-// Cactus exactly w wide and h tall (so it fits its archetype box without scaling) with `arms` side arms. Origin on the ground.
+const PH = { hemiI: 0.35, env: 1.0, cover: 0.45, shafts: 0 };
+// Cactus roughly w wide and h tall (obstacles are fitted to their archetype box) with `arms` side arms. Origin on the ground.
 function cactus(ctx, M, w, h, arms) {
-  const { prim: P } = ctx, g = P.group(), r = arms ? w * 0.22 : w * 0.5 * 0.92, ar = r * 0.7;
-  g.add(P.cyl(r, r * 1.05, h - r, M.cactus, 0, (h - r) / 2, 0, 10), P.sphere(r, M.cactus, 0, h - r, 0, 10));
-  for (let i = 0; i < arms; i++) { const s = i % 2 ? 1 : -1, ay = h * (0.42 + i * 0.16), ax = s * (w / 2 - ar); g.add(P.cyl(ar, ar, Math.abs(ax), M.cactus, ax / 2, ay, 0, 8).rotateZ(Math.PI / 2), P.cyl(ar, ar, h * 0.25, M.cactus, ax, ay + h * 0.125, 0, 8), P.sphere(ar, M.cactus, ax, ay + h * 0.25, 0, 8)); }
-  if (arms === 0) g.add(P.sphere(r * 0.4, M.flower, 0, h - r * 0.15, 0, 8));
+  const { prim: P, geo: G } = ctx, g = P.group(), r = arms ? w * 0.2 : w * 0.48, ar = r * 0.72;
+  g.add(G.ribbed(M.cactus, r, h, arms ? 12 : 16));
+  for (let i = 0; i < arms; i++) { const s = i % 2 ? 1 : -1, ay = h * (0.36 + i * 0.13), ax = s * (w / 2 - ar); g.add(P.sphere(ar, M.cactus, ax, ay, 0, 10), P.cyl(ar * 0.85, ar * 0.9, Math.abs(ax), M.cactus, ax / 2, ay, 0, 10).rotateZ(Math.PI / 2), G.ribbed(M.cactus, ar, h * 0.36, 9, ax, ay, 0)); }
+  if (arms === 0) for (let i = 0; i < 5; i++) g.add(P.cone(r * 0.17, r * 0.34, M.flower, Math.cos(i * 1.26) * r * 0.3, h * 0.99, Math.sin(i * 1.26) * r * 0.3, 6));
   return g;
 }
 export default {
   id: 'desert', displayName: 'Sunset Canyon', tagline: 'Dust, mesas and a big orange sun',
   palette: { sky: 0x8fbde8, fog: 0xd2c0a4, ground: 0xd8a878, accent: 0xff8a3d, rim: 0x1a1020, obstacleTints: [0xffffff, 0xf0d8c8, 0xd8c0b0] },
-  lighting: { keyColor: 0xfff0d0, keyIntensity: 2.0, hemiSky: 0xbfdfff, hemiGround: 0xc9915a, fogDensity: 0.0075, exposure: 1.0, bloomThreshold: 1.15 },
+  lighting: { keyColor: 0xfff0d0, keyIntensity: 2.0, hemiSky: 0xbfdfff, hemiGround: 0xc9915a, fogDensity: 0.0085, exposure: 1.0, bloomThreshold: 1.3, sunAz: 0.12 },
   startPhase: 0,
   dayNight: [ // dawn, noon, dusk, night
-    { ...PH, top: 0x6a76b8, horizon: 0xf0b890, fog: 0xd8b49c, sun: 0xffd0a0, sunI: 1.5, hemiSky: 0xb0b8ff, hemiGround: 0xa07050, elev: 0.15, stars: 0.1, shafts: 0.9,  eyeLight: 3,  trail: 1.0, cloud: 0xffd0b8 },
-    { ...PH, top: 0x1e5fc8, horizon: 0x8fbde8, fog: 0xd2c0a4, sun: 0xfff0d0, sunI: 2.0, hemiSky: 0xbfdfff, hemiGround: 0xc9915a, hemiI: 0.55, env: 0.6, elev: 0.8, stars: 0, shafts: 0.45, eyeLight: 0, trail: 0.8, cloud: 0xffffff },
-    { ...PH, top: 0x3a2f7a, horizon: 0xf08a50, fog: 0xd89468, sun: 0xffb070, sunI: 1.6, hemiSky: 0x9070c0, hemiGround: 0xa06040, elev: 0.12, stars: 0.2, shafts: 0.7,  eyeLight: 2,  trail: 1.0, cloud: 0xffb890 },
+    { ...PH, top: 0x4a74b8, horizon: 0xf2b27c, fog: 0xe0a676, sun: 0xffb469, sunI: 3.4, hemiSky: 0xb0b8ff, hemiGround: 0xa07050, elev: 0.2, stars: 0, eyeLight: 1,  trail: 1.0, cloud: 0xffd0b8 },
+    { ...PH, top: 0x1e5fc8, horizon: 0x8fbde8, fog: 0xd2c0a4, sun: 0xfff0d0, sunI: 3.2, hemiSky: 0xbfdfff, hemiGround: 0xc9915a, hemiI: 0.55, env: 0.6, elev: 0.8, stars: 0, eyeLight: 0, trail: 0.8, cloud: 0xffffff },
+    { ...PH, top: 0x3a2f7a, horizon: 0xf08a50, fog: 0xd89468, sun: 0xffb070, sunI: 3.0, hemiSky: 0x9070c0, hemiGround: 0xa06040, elev: 0.12, stars: 0.2, eyeLight: 2,  trail: 1.0, cloud: 0xffb890 },
     { ...PH, top: 0x050818, horizon: 0x18244e, fog: 0x121a36, sun: 0x8fa8ff, sunI: 0.5, hemiSky: 0x2a3a70, hemiGround: 0x101020, hemiI: 0.3, env: 0.12, elev: -0.35, stars: 1, shafts: 0, eyeLight: 8, trail: 1.6, cloud: 0x1e2a50 },
   ],
 
@@ -24,51 +24,54 @@ export default {
     const { S, std, tex: T, shared } = ctx, { canvasTexture, heightToNormal, makeNoiseTexture, clamp255, mix, smooth } = T, ST = shared.textures;
     const V2 = (x, y) => new ctx.THREE.Vector2(x, y);
     const rockH = makeNoiseTexture(S, { scale: 5, octaves: 5, seed: 21 });
-    const rockMap = canvasTexture(S, (x, y) => { const h = rockH[y * S + x], k = Math.pow(h, 1.4); return [clamp255(mix(95, 190, k)), clamp255(mix(52, 115, k)), clamp255(mix(40, 85, k))]; });
+    const strata = makeNoiseTexture(S, { scale: 3, octaves: 4, seed: 22 });
+    const rockMap = canvasTexture(S, (x, y) => { const h = rockH[y * S + x], w = strata[y * S + x], b = 0.5 + 0.5 * Math.sin((y / S * 7 + w * 0.9) * 6.283), b2 = 0.5 + 0.5 * Math.sin((y / S * 19 + w * 1.4) * 6.283), k = 0.3 * b + 0.2 * b2 + 0.5 * h; return [clamp255(mix(112, 214, k)), clamp255(mix(62, 142, k)), clamp255(mix(44, 100, k))]; }); // sedimentary bands
     const rockNormal = heightToNormal(rockH, S, 3.5); yield;
-    const ribs = makeNoiseTexture(S, { scale: 24, octaves: 2, seed: 61, stretchY: 0.08 });
-    const cactusMap = canvasTexture(S, (x, y) => { const r = ribs[y * S + x], k = 0.5 + 0.5 * Math.sin(x / S * Math.PI * 24); return [clamp255(mix(60, 95, k) + r * 20), clamp255(mix(120, 165, k) + r * 20), clamp255(mix(55, 80, k))]; }); yield;
+    const ribs = makeNoiseTexture(S, { scale: 8, octaves: 4, seed: 61 });
+    const cactusMap = canvasTexture(S, (x, y) => { const r = ribs[y * S + x], spine = (x % 21 < 3 && y % 16 < 3) ? 95 : 0; return [clamp255(66 + r * 46 + spine), clamp255(92 + r * 50 + spine), clamp255(52 + r * 30 + spine * 0.7)]; }); yield;
+    const twigs = T.cardTexture(S, (g, n) => { const R = ctx.rnd(5); for (let i = 0; i < 90; i++) { const v = 90 + R() * 90; g.strokeStyle = `rgb(${v * 1.25 | 0},${v | 0},${v * 0.62 | 0})`; g.lineWidth = 1 + R() * 1.8; g.beginPath(); const a = R() * 6.28, r = n * 0.46; g.moveTo(n / 2 + Math.cos(a) * r, n / 2 + Math.sin(a) * r); g.quadraticCurveTo(R() * n, R() * n, n / 2 + Math.cos(a + 2 + R()) * r * R(), n / 2 + Math.sin(a + 2 + R()) * r * R()); g.stroke(); } }, [150, 120, 75]);
+    const grass = T.cardTexture(S, (g, n) => { const R = ctx.rnd(9); for (let i = 0; i < 60; i++) { const v = 120 + R() * 80, x = n * (0.3 + R() * 0.4); g.strokeStyle = `rgb(${v * 1.12 | 0},${v * 0.95 | 0},${v * 0.55 | 0})`; g.lineWidth = 1.5 + R() * 2.5; g.beginPath(); g.moveTo(x, n); g.quadraticCurveTo(x + (R() - 0.5) * 30, n * 0.5, x + (R() - 0.5) * n * 0.9, n * (0.05 + R() * 0.5)); g.stroke(); } }, [170, 145, 85]); yield;
     return {
-      rock: std({ map: rockMap, normalMap: rockNormal, roughness: 0.95, metalness: 0 }),
-      cactus: std({ map: cactusMap, roughness: 0.8 }), spine: std({ color: 0xf5f0d0, roughness: 0.9 }), flower: std({ color: 0xff6aa0, emissive: 0x802040, emissiveIntensity: 0.3 }),
+      rock: std({ map: rockMap, normalMap: rockNormal, roughness: 0.95, metalness: 0 }), grass: ctx.leafy(grass, { wind: 0.09 }),
+      cactus: std({ map: cactusMap, roughness: 0.72 }), spine: std({ color: 0xf5f0d0, roughness: 0.9 }), flower: std({ color: 0xff6aa0, emissive: 0x802040, emissiveIntensity: 0.3 }),
       feather: std({ color: 0x3a2a24, roughness: 0.9 }), skin: std({ color: 0xd86a50, roughness: 0.7 }), beak: std({ color: 0xf0d080, roughness: 0.6 }),
       vent: std({ map: ST.metalMap, roughnessMap: ST.metalRough, normalMap: ST.metalNormal, color: 0x8a8f98, roughness: 1, metalness: 0.9 }),
       dark: std({ color: 0x3b3f4a, roughness: 0.5, metalness: 0.6 }),
-      steam: ctx.basic({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false }),
-      weed: std({ color: 0xc8a060, wireframe: true, roughness: 1 }), weedCore: std({ color: 0xa88048, transparent: true, opacity: 0.55, roughness: 1 }),
-      dust: ctx.basic({ color: 0xe8d0a0, transparent: true, opacity: 0.35, depthWrite: false, side: 2 }),
+      steam: ctx.puffy(0xf4ece0, 0.8),
+      weed: ctx.leafy(twigs, { wind: 0, alphaTest: 0.35 }),
+      dust: ctx.puffy(0xd8b080, 0.38),
       brass: std({ map: ST.metalMap, roughnessMap: ST.metalRough, color: 0xd8a040, roughness: 0.6, metalness: 1 }),
-      mesa: [0xd08a60, 0xc47a58, 0xb06a50].map(c => { const m = T.clone(rockMap); m.repeat.set(0.08, 0.08); const n = T.clone(rockNormal); n.repeat.set(0.08, 0.08); return std({ color: c, map: m, normalMap: n, normalScale: V2(0.5, 0.5), roughness: 1 }); }),
+      mesa: [0xffe8d8, 0xf4d8c8, 0xe8ccc0].map(c => std({ color: c, map: rockMap, normalMap: rockNormal, normalScale: V2(0.7, 0.7), roughness: 1, vertexColors: true })),
     };
   },
 
   ground: {
-    scrollDetail: 1, material: { roughness: 1, metalness: 0 },
+    scrollDetail: 1, material: { roughness: 1, metalness: 0 }, surface: { relief: 2.6 },
     makeTexture(ctx) { const { S, tex: T } = ctx, sandH = T.makeNoiseTexture(S, { scale: 6, octaves: 5, seed: 3 }), grain = T.makeNoiseTexture(S, { scale: 64, octaves: 2, seed: 11 });
-      return T.canvasTexture(S, (x, y) => { const i = y * S + x, h = sandH[i], g = grain[i]; return [T.clamp255(T.mix(212, 230, h) - g * 14), T.clamp255(T.mix(165, 185, h) - g * 14), T.clamp255(T.mix(110, 130, h) - g * 12)]; }); },
+      return T.canvasTexture(S, (x, y) => { const i = y * S + x, h = sandH[i], g = grain[i], peb = g > 0.74 ? (g - 0.74) * 420 : 0; return [T.clamp255(T.mix(196, 236, h) - g * 26 - peb), T.clamp255(T.mix(146, 184, h) - g * 26 - peb), T.clamp255(T.mix(96, 128, h) - g * 22 - peb * 0.8)]; }); },
     makeNormal(ctx) { const { S, tex: T } = ctx, sandH = T.makeNoiseTexture(S, { scale: 6, octaves: 5, seed: 3 }), grain = T.makeNoiseTexture(S, { scale: 64, octaves: 2, seed: 11 });
-      return T.heightToNormal(sandH.map((v, i) => v * 0.6 + grain[i] * 0.4), S, 1.6); },
+      const rip = (x, y) => Math.sin(((x * 0.35 + y) / S * 14 + sandH[y * S + x] * 2.2) * 6.283) * 0.075;
+      return T.heightToNormal(sandH.map((v, i) => v * 0.6 + grain[i] * 0.34 + rip(i % S, (i / S) | 0)), S, 2.4); },
   },
-  lane: { width: 1.6, makeTexture: ctx => ctx.tex.canvasTexture(128, (x, y, u, v) => { const inLane = (Math.abs(v - 0.3) < 0.07 || Math.abs(v - 0.7) < 0.07), tread = (x % 16) < 9; return [40, 25, 15, inLane && tread ? 90 : 0]; }) },
+  lane: { width: 2.4, makeTexture: ctx => { const n = ctx.tex.makeNoiseTexture(128, { scale: 8, octaves: 3, seed: 33 }); return ctx.tex.canvasTexture(128, (x, y, u, v) => { const d = Math.min(Math.abs(v - 0.28), Math.abs(v - 0.72)), a = Math.max(0, 1 - d / 0.13), tread = (x + (v < 0.5 ? y : -y) * 0.5 & 15) < 8 ? 1 : 0.55; return [96, 62, 38, 150 * a * tread * Math.min(1, n[y * 128 + x] * 1.7)]; }); } }, // worn wheel ruts
 
-  // Three mesa strips: silhouettes of trapezoids extruded, each strip wraps seamlessly at `len`.
-  parallax: [[-42, 0.3, 0.7], [-75, 0.15, 1.4], [-120, 0.07, 2.4]].map(([z, speedFactor, hs], i) => ({
-    speedFactor, y: 0, z, len: 180,
+  // Three strips of eroded tableland. Each is one height field that tiles at `len`: noise picks where a mesa stands, terraces cut its walls.
+  parallax: [[-40, 0.3, 11, 0.50], [-72, 0.15, 22, 0.47], [-112, 0.07, 36, 0.45]].map(([z, speedFactor, H, cut], i) => ({
+    speedFactor, y: -0.4, z, len: 180,
     makeLayer(ctx, M) {
-      const { THREE } = ctx, g = new THREE.Group(), rnd = ctx.rnd(i * 17 + 3); let x = 0;
-      while (x < 170) {
-        const w = 10 + rnd() * 22, h = (4 + rnd() * 9) * hs, top = w * (0.4 + rnd() * 0.3);
-        const shape = new THREE.Shape(); shape.moveTo(0, 0); shape.lineTo(w, 0); shape.lineTo(w - (w - top) / 2, h); shape.lineTo((w - top) / 2, h); shape.lineTo(0, 0);
-        const m = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 6 + hs * 4, bevelEnabled: false }), M.mesa[i]); m.position.x = x; g.add(m);
-        x += w + rnd() * 8;
-      }
-      return g;
+      const { geo: G } = ctx, g = ctx.prim.group();
+      g.add(G.range(M.mesa[i], { len: 180, depth: 26 + i * 8, nx: 190, nz: 18, uv: 0.07 - i * 0.015, height: (u, d) => {
+        const n = G.fbm(u, d * 0.16 + 0.1, { scale: 7, octaves: 4, seed: 31 + i * 9 }), r = G.fbm(u, d * 0.3, { scale: 36, octaves: 3, seed: 5 + i }), k = n + (r - 0.5) * 0.09, front = G.step(0, 0.12, d);
+        return front * H * (0.16 * G.step(cut - 0.16, cut + 0.02, k) + 0.5 * G.step(cut + 0.01, cut + 0.035, k) + 0.34 * G.step(cut + 0.085, cut + 0.11, k)) + front * r * 1.4; },
+        color: (c, y, ny) => c.setScalar(0.72 + 0.34 * G.step(0.35, 0.95, ny)) })); return g;
     },
   })),
   props: [
-    { count: 6, every: [14, 30], z: [-13, -4], scale: [0.7, 1.3], make: (ctx, M, i) => cactus(ctx, M, 0.8, 1.4 + (i % 3) * 0.4, i % 3) },
-    { count: 5, every: [18, 40], z: [-12, -5], scale: [0.6, 1.4], make: (ctx, M, i) => { const g = ctx.prim.group(); g.add(ctx.prim.cone(0.7, 1.0, M.rock, 0, 0.45, 0, 6), ctx.prim.cone(0.4, 0.6, M.rock, 0.5 + (i % 2) * 0.2, 0.25, 0.3, 5)); return g; } },
-    { count: 2, every: [60, 140], z: [-30, -18], make: (ctx, M) => { const { THREE } = ctx, g = ctx.prim.group(); const m = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 0.25, 7, 10, 1, true), M.dust); m.position.y = 3.5; m.name = 'devil'; g.add(m); return g; }, update: (g, dt) => { g.rotation.y += dt * 4; } }, // dust devil (named: it spins, so it must not be merged into the band)
+    { count: 6, every: [14, 30], z: [-13, -4], scale: [0.9, 1.7], make: (ctx, M, i) => cactus(ctx, M, 0.9, 1.5 + (i % 3) * 0.5, i % 3) },
+    { count: 9, every: [8, 18], z: [-13, -3.4], scale: [0.5, 1.5], make: (ctx, M, i) => { const g = ctx.prim.group(), G = ctx.geo; g.add(G.rock(M.rock, [0.9, 0.62, 0.7], 0, 0.22, 0, { seed: i + 1 }), G.rock(M.rock, [0.34, 0.26, 0.3], 0.95, 0.08, 0.35, { seed: i + 20, detail: 2 }), G.rock(M.rock, [0.2, 0.15, 0.2], -0.8, 0.05, 0.5, { seed: i + 40, detail: 2 })); return g; } },
+    { count: 44, every: [1.4, 3.2], z: [-13, -2.4], scale: [0.6, 1.5], cover: true, make: (ctx, M, i) => ctx.prim.group().add(ctx.geo.tuft(M.grass, 0.9, 0.62, 3, i)) },
+    { count: 26, every: [3, 5], z: [2.4, 5], scale: [0.4, 0.8], cover: true, make: (ctx, M, i) => ctx.prim.group().add(i % 3 ? ctx.geo.tuft(M.grass, 0.8, 0.5, 2, i + 60) : ctx.geo.rock(M.rock, [0.3, 0.2, 0.26], 0, 0.05, 0, { seed: i + 70, detail: 2 })) },
+    { count: 2, every: [60, 140], z: [-30, -20], make: (ctx, M) => { const g = ctx.prim.group(), m = ctx.geo.smoke(M.dust, 5, 9); m.name = 'devil'; g.add(m); return g; }, update: (g, dt) => { g.rotation.y += dt * 2.5; } }, // dust devil (named: it spins, so it must not be merged into the band)
   ],
   particles: {
     ambient: [{ count: 160, color: 0xfff2d0, size: 0.09, opacity: 0.5, vel: [-0.4, 0, 0], sway: 0.3, area: { x: [-10, 30], y: [0, 8], z: [-8, 8] } }],
@@ -84,10 +87,9 @@ export default {
       for (const side of [-1, 1]) { const w = P.box(0.34, 0.04, 0.5, M.feather, 0, 0.1, 0); w.geometry.translate(0, 0, side * 0.35); w.name = 'flap'; w.userData.side = side; w.userData.base = -side * 0.75; w.rotation.x = -side * 0.75; g.add(w); }
       return g; } },
     hazard: { impact: 'steam', makeMesh: (ctx, M) => { const { prim: P, THREE } = ctx, g = P.group(); g.add(P.cyl(0.55, 0.65, 0.35, M.vent, 0, 0.17, 0, 12), P.cyl(0.3, 0.3, 0.12, M.dark, 0, 0.4, 0, 12));
-      const steam = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.5, 1.6, 10, 1, true), M.steam); steam.position.y = 1.25; steam.name = 'plume'; steam.userData.noOutline = true; g.add(steam); return g; } },
+      const steam = ctx.geo.smoke(M.steam, 1.25, 1.6, 0.4); steam.name = 'plume'; steam.userData.noOutline = true; g.add(steam); return g; } },
     chaser: { impact: 'rustle', makeMesh: (ctx, M) => { const { prim: P, THREE } = ctx, g = P.group(), r = P.group(); r.name = 'roll'; r.position.y = 0.55;
-      for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55 - i * 0.08, 1), M.weed); m.rotation.set(i, i * 2, 0); m.userData.noOutline = true; r.add(m); }
-      const core = P.sphere(0.4, M.weedCore, 0, 0, 0, 10); r.add(core); g.add(r); return g; } },
+      r.add(ctx.geo.crown(M.weed, [0.42, 0.42, 0.42], 0, 0, 0, { n: 18, size: 0.62, seed: 4 })); g.add(r); return g; } },
   },
   pickup: { makePickupShell: (ctx, M) => { const { prim: P } = ctx, g = P.group(); // brass battery cell with cooling fins; core stays visible through the glass
     for (const a of [0, 1, 2, 3]) { const f = P.box(0.06, 0.55, 0.3, M.brass, 0, 0, 0); f.rotation.y = a * Math.PI / 4; f.geometry.translate(0, 0, 0.62); g.add(f); }

@@ -17,7 +17,7 @@ export const SCHEMA = {
   startPhase: 'number',                       // index into dayNight the biome opens on
   dayNight: [PHASE, 4],
   makeMaterials: 'function',                  // generator: yields between expensive textures so Journey can build on idle time
-  ground: { makeTexture: 'function', makeNormal: 'function', scrollDetail: 'number', material: 'object' },
+  ground: { makeTexture: 'function', makeNormal: 'function', scrollDetail: 'number', material: 'object', surface: 'object' },
   lane: { makeTexture: 'function', width: 'number' },
   parallax: [{ makeLayer: 'function', speedFactor: 'number', y: 'number', z: 'number', len: 'number' }, 3],
   props: [{ make: 'function', every: 'array', z: 'array', count: 'number' }, 0],

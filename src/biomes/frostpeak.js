@@ -11,8 +11,8 @@ export default {
   dayNight: [ // pink dawn, bright noon, lavender dusk, deep-blue aurora night
     { ...PH, top: 0x7080b8, horizon: 0xf8c8c0, fog: 0xe0d0d8, sun: 0xffd0b8, sunI: 3.3, hemiSky: 0xc0c8f0, hemiGround: 0x907888, elev: 0.14, stars: 0.1, eyeLight: 2, trail: 1.0, cloud: 0xffe0d8 },
     { ...PH, top: 0x2a68b8, horizon: 0xa8cbe8, fog: 0xc2d8ea, sun: 0xffe6c8, sunI: 3.4, hemiSky: 0xc0e0ff, hemiGround: 0x8090a0, hemiI: 0.3, env: 0.85, elev: 0.42, stars: 0, eyeLight: 0, trail: 0.8 },
-    { ...PH, top: 0x4a96dc, horizon: 0xff9a5e, fog: 0xd4a4ac, sun: 0xffb06c, sunI: 7.7, hemiSky: 0x9cb0dc, hemiGround: 0x806878, hemiI: 0.3, env: 0.72, elev: 0.18, sunAz: 0.5, stars: 0, eyeLight: 3, trail: 1.1, cloud: 0xffa8b0 },
-    { ...PH, top: 0x030616, horizon: 0x1a2c5a, fog: 0x1a2440, sun: 0xa0b8ff, sunI: 0.5, hemiSky: 0x304880, hemiGround: 0x101828, hemiI: 0.4, env: 0.2, elev: -0.3, stars: 1, eyeLight: 6, trail: 1.6, aurora: 1, cloud: 0x203050 },
+    { ...PH, top: 0x4a96dc, horizon: 0xff9a5e, fog: 0xd4a4ac, sun: 0xffb06c, sunI: 7.7, hemiSky: 0x9cb0dc, hemiGround: 0x806878, hemiI: 0.3, env: 0.72, elev: 0.18, sunAz: 0.5, stars: 0, shafts: 0.5, lamps: 0.35, eyeLight: 3, trail: 1.1, cloud: 0xffa8b0 },
+    { ...PH, top: 0x030616, horizon: 0x1a2c5a, fog: 0x1a2440, sun: 0xa0b8ff, sunI: 0.5, hemiSky: 0x304880, hemiGround: 0x101828, hemiI: 0.4, env: 0.2, elev: -0.3, stars: 1, lamps: 1, eyeLight: 6, trail: 1.6, aurora: 1, cloud: 0x203050 },
   ],
 
   *makeMaterials(ctx) {
@@ -73,7 +73,7 @@ export default {
         color: (c, y, ny, u, d) => c.copy(rock).lerp(snow, G.step(0.52, 0.72, ny + (G.fbm(u, d, { scale: 40, octaves: 2, seed: 6 }) - 0.5) * 0.45)) })); } })),
   ],
   props: [
-    { every: [12, 28], z: [-11, -3.5], scale: [0.7, 1.3], make: (ctx, M, i) => pine(ctx, M, 3.6 + (i % 3) * 1.4, i + 30) },
+    { every: [12, 28], z: [-11, -3.5], scale: [0.7, 1.3], gaps: true, make: (ctx, M, i) => pine(ctx, M, 3.6 + (i % 3) * 1.4, i + 30) },
     { every: [12, 26], z: [-10, -4], scale: [0.6, 1.5], make: (ctx, M, i) => { const G = ctx.geo; return ctx.prim.group().add(G.rock(M.rock, [1, 0.75, 0.8], 0, 0.3, 0, { seed: i + 1 }), G.rock(M.snow, [0.86, 0.3, 0.7], 0.02, 0.78, -0.03, { seed: i + 1, detail: 3, amp: 0.3 })); } },
     { every: [30, 90], z: [-7, -3.5], make: (ctx, M, i) => { const { prim: P } = ctx, g = P.group(); for (let k = 0; k < 4; k++) { const c = P.cone(0.15, 0.7 + (k % 2) * 0.5, M.icicle, (k - 1.5) * 0.3, 0.45, (k % 2) * 0.2, 5); c.rotation.z = (k - 1.5) * 0.25; g.add(c); } return g; } }, // ice crystal cluster
   ],

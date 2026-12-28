@@ -18,8 +18,8 @@ export default {
   dayNight: [ // dawn, noon, dusk, night
     { ...PH, top: 0x4a74b8, horizon: 0xf2b27c, fog: 0xe0a676, sun: 0xffb469, sunI: 8.4, hemiSky: 0xb0b8ff, hemiGround: 0xa07050, elev: 0.2, stars: 0, eyeLight: 1,  trail: 1.0, cloud: 0xffd0b8 },
     { ...PH, top: 0x1e5fc8, horizon: 0x8fbde8, fog: 0xd2c0a4, sun: 0xfff0d0, sunI: 3.2, hemiSky: 0xbfdfff, hemiGround: 0xc9915a, hemiI: 0.55, env: 0.6, elev: 0.8, stars: 0, eyeLight: 0, trail: 0.8, cloud: 0xffffff },
-    { ...PH, top: 0x3f8ed8, horizon: 0xff7e2a, fog: 0xd8957a, sun: 0xffa04a, sunI: 10, hemiSky: 0x8ea6e0, hemiGround: 0xa8683c, hemiI: 0.34, env: 0.75, elev: 0.2, sunAz: 0.5, stars: 0, eyeLight: 2, trail: 1.0, cloud: 0xff9a9a, cover: 0.55 },
-    { ...PH, top: 0x050818, horizon: 0x18244e, fog: 0x121a36, sun: 0x8fa8ff, sunI: 0.5, hemiSky: 0x2a3a70, hemiGround: 0x101020, hemiI: 0.3, env: 0.12, elev: -0.35, stars: 1, shafts: 0, eyeLight: 8, trail: 1.6, cloud: 0x1e2a50 },
+    { ...PH, top: 0x3f8ed8, horizon: 0xff7e2a, fog: 0xd8957a, sun: 0xffa04a, sunI: 10, hemiSky: 0x8ea6e0, hemiGround: 0xa8683c, hemiI: 0.34, env: 0.75, elev: 0.2, sunAz: 0.5, stars: 0, shafts: 0.5, lamps: 0.35, eyeLight: 2, trail: 1.0, cloud: 0xff9a9a, cover: 0.55 },
+    { ...PH, top: 0x050818, horizon: 0x18244e, fog: 0x121a36, sun: 0x8fa8ff, sunI: 0.5, hemiSky: 0x2a3a70, hemiGround: 0x101020, hemiI: 0.3, env: 0.12, elev: -0.35, stars: 1, lamps: 1, shafts: 0, eyeLight: 8, trail: 1.6, cloud: 0x1e2a50 },
   ],
 
   *makeMaterials(ctx) {
@@ -41,7 +41,7 @@ export default {
       dark: std({ color: 0x3b3f4a, roughness: 0.5, metalness: 0.6 }),
       steam: ctx.puffy(0xf4ece0, 0.8),
       weed: ctx.leafy(twigs, { wind: 0, alphaTest: 0.35 }),
-      dust: ctx.puffy(0xd8b080, 0.38),
+      dust: ctx.puffy(0xd8b080, 0.38, true),
       brass: std({ map: ST.metalMap, roughnessMap: ST.metalRough, color: 0xd8a040, roughness: 0.6, metalness: 1 }),
       mesa: [0xffe8d8, 0xf4d8c8, 0xe8ccc0].map(c => std({ color: c, map: rockMap, normalMap: rockNormal, normalScale: V2(0.7, 0.7), roughness: 1, vertexColors: true })),
     };

@@ -50,13 +50,13 @@ export function contrastTest(env, { palette = 'normal' } = {}) {
 // and without it through the tier's own pipeline, and average the luminance difference over its silhouette. Four scroll positions are averaged, so
 // one bush behind the obstacle does not decide the result. d is the difference in relative luminance (0–1), dL the same in perceived lightness (0–100).
 // Compared with perf/readability-baseline.json (recorded before the graphics pass): every value must keep at least 90 % of its baseline; the
-// rebuilt dusk is held against that world's weakest baseline mood instead. raw: skip the comparison (used to record the baseline).
+// rebuilt dusk is held against that world's weakest baseline mood instead. raw: skip the comparison (used to record the baseline). x: somewhere else on the lane.
 const READ_X = 15, READ_SCROLL = [0, 29, 47, 71], READ_KEEP = 0.9, PHASES = ['dawn', 'noon', 'dusk', 'night'];
-export async function readabilityTest(env, { worlds = BIOME_IDS, raw = false, scroll = READ_SCROLL } = {}) {
+export async function readabilityTest(env, { worlds = BIOME_IDS, raw = false, scroll = READ_SCROLL, x = READ_X } = {}) {
   const { renderer, scene, camera, world, game, switchBiome, draw, jumpMood } = env, gl = renderer.getContext(), O = game.obstacles, size = renderer.getDrawingBufferSize(new THREE.Vector2());
   const startBiome = env.biome.def.id, types = Object.keys(DEFS).filter(t => !DEFS[t].pickup), v = new THREE.Vector3(), box = new THREE.Box3(), results = [];
   const read = r => { const b = new Uint8Array(r.w * r.h * 4); gl.readPixels(r.x, r.y, r.w, r.h, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; }, Lstar = y => y > 0.008856 ? 116 * Math.cbrt(y) - 16 : 903.3 * y;
-  const stand = (g, on) => { g.visible = on; if (!on) return O.render(0, 0, 0); const u = g.userData; u.x = u.px = READ_X; u.phase = 2; u.t = 0.4; u.hit = false; O.active.push(g); O.render(0, 0, 0); O.active.pop(); if (u.anim.plume) u.anim.plume.scale.y = 1; g.updateMatrixWorld(true); }; // a hazard is judged erupted: that is what must be jumped
+  const stand = (g, on) => { g.visible = on; if (!on) return O.render(0, 0, 0); const u = g.userData; u.x = u.px = x; u.phase = 2; u.t = 0.4; u.hit = false; O.active.push(g); O.render(0, 0, 0); O.active.pop(); if (u.anim.plume) u.anim.plume.scale.y = 1; g.updateMatrixWorld(true); }; // a hazard is judged erupted: that is what must be jumped
   // Coverage of the obstacle alone, from one draw on black and one on white: works for cut-out and see-through parts without touching materials.
   const silhouette = (g, r) => {
     const hidden = scene.children.filter(o => o !== g && !o.isLight && o.visible); for (const o of hidden) o.visible = false; const decals = []; g.traverse(o => { if (o.userData.decal && o.visible) { o.visible = false; decals.push(o); } });

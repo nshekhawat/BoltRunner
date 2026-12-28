@@ -23,8 +23,8 @@ export default {
   dayNight: [ // dawn (grey-blue), noon (overcast), dusk (purple), night (deep blue, neon rules)
     { ...PH, top: 0x3a4a78, horizon: 0xc09090, fog: 0x585070, sun: 0xffd0b0, sunI: 2.6, hemiSky: 0x8090c0, hemiGround: 0x403040, elev: 0.1, stars: 0.1, eyeLight: 3, trail: 1.0 },
     { ...PH, top: 0x6a7898, horizon: 0xb0b8c8, fog: 0x8a90a0, sun: 0xe8ecf4, sunI: 1.3, hemiSky: 0xb0b8d0, hemiGround: 0x505060, hemiI: 0.6, elev: 0.7, stars: 0, eyeLight: 1, trail: 0.8, cloud: 0xc8ccd8 },
-    { ...PH, top: 0x2f74c0, horizon: 0xff7436, fog: 0x8a5c66, sun: 0xff984e, sunI: 6.2, hemiSky: 0x7088c8, hemiGround: 0x3a2838, hemiI: 0.3, env: 0.75, elev: 0.18, sunAz: 0.5, stars: 0, eyeLight: 5, trail: 1.3, cloud: 0xff8aa0, cover: 0.65 },
-    { ...PH, top: 0x0a0f24, horizon: 0x43385e, fog: 0x2c2c48, sun: 0xb4c4ff, sunI: 2.0, hemiSky: 0x3040a0, hemiGround: 0x180c28, hemiI: 0.7, env: 1.3, elev: -0.3, stars: 0.12, eyeLight: 7, trail: 1.6 },
+    { ...PH, top: 0x2f74c0, horizon: 0xff7436, fog: 0x8a5c66, sun: 0xff984e, sunI: 6.2, hemiSky: 0x7088c8, hemiGround: 0x3a2838, hemiI: 0.3, env: 0.75, elev: 0.18, sunAz: 0.5, stars: 0, shafts: 0.35, lamps: 0.35, eyeLight: 5, trail: 1.3, cloud: 0xff8aa0, cover: 0.65 },
+    { ...PH, top: 0x0a0f24, horizon: 0x43385e, fog: 0x2c2c48, sun: 0xb4c4ff, sunI: 2.0, hemiSky: 0x3040a0, hemiGround: 0x180c28, hemiI: 0.7, env: 1.3, elev: -0.3, stars: 0.12, lamps: 1, eyeLight: 7, trail: 1.6 },
   ],
 
   *makeMaterials(ctx) {
@@ -99,8 +99,8 @@ export default {
   ],
   props: [
     { every: [20, 20], z: [-7.4, -7.4], shade: 0, make: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.box(20, 0.2, 3.6, M.concrete, 0, 0.1, 0), P.box(20, 0.24, 0.3, M.kerb, 0, 0.12, 1.9)); return g; } }, // pavement and kerb
-    { every: [17, 32], z: [-4.5, -4.3], make: (ctx, M, i) => ctx.geo.car(ctx.prim, M.carParts, M.carBody[i % 2]) }, // parked cars
-    { every: [16, 26], z: [-5.9, -5.9], shade: 0.2, make: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.cyl(0.08, 0.1, 5, M.pole, 0, 2.5, 0, 8), P.box(1.2, 0.12, 0.2, M.pole, 0.55, 5, 0), P.box(0.5, 0.14, 0.3, M.lamp, 1.1, 4.94, 0)); const pool = P.plane(8, 8, M.pool, 1.1, 0.03, 1.8); pool.rotation.x = -Math.PI / 2; g.add(pool); return g; } }, // street lamp and the light it throws on the wet road
+    { every: [17, 32], z: [-4.5, -4.3], make: (ctx, M, i) => { const g = ctx.geo.car(ctx.prim, M.carParts, M.carBody[i % 2]); if (i % 3 !== 1) for (const z of [-0.55, 0.55]) g.add(ctx.cone(M.beam, [1.93, 0.66, z], [7.4, 0.3, z * 1.5], 0.85, 0.07, 0xfff0d0, 0.32)); return g; } }, // parked cars, most of them with their lights on
+    { every: [16, 26], z: [-5.9, -5.9], shade: 0.2, make: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.cyl(0.08, 0.1, 5, M.pole, 0, 2.5, 0, 8), P.box(1.2, 0.12, 0.2, M.pole, 0.55, 5, 0), P.box(0.5, 0.14, 0.3, M.lamp, 1.1, 4.94, 0), ctx.cone(M.beam, [1.1, 4.86, 0], [1.1, -0.2, 1.8], 1.9, 0.16, 0xffc890, 0.3)); const pool = P.plane(8, 8, M.pool, 1.1, 0.03, 1.8); pool.rotation.x = -Math.PI / 2; g.add(pool); return g; } }, // street lamp and the light it throws on the wet road
     { every: [40, 80], z: [-6, -5.7], shade: 0.2, make: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.cyl(0.07, 0.09, 3.6, M.pole, 0, 1.8, 0, 8), P.box(0.4, 1.1, 0.35, M.droneDark, 0, 3.9, 0)); LAMPS = [M.light.red, M.light.amber, M.light.green];
         for (let k = 0; k < 3; k++) { const o = P.sphere(0.11, M.light.off, 0, 4.25 - k * 0.35, 0.18, 8); o.castShadow = false; g.add(o); } const l = P.sphere(0.12, M.light.red, 0, 4.25, 0.185, 8); l.name = 'lit'; l.castShadow = false; g.add(l); return g; },
       update: (g, dt, t) => { const k = Math.floor((t + g.position.x * 0.01) / 2.2) % 3, l = g.getObjectByName('lit'); l.material = LAMPS[k]; l.position.y = 4.25 - k * 0.35; } }, // one lit lens moves between three dark ones

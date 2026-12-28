@@ -13,6 +13,7 @@ import { Select, CARDS } from './select.js';
 import { Journey } from './journey.js';
 import { World } from './world.js';
 import { River } from './river.js';
+import { AIR, beamMaterial, cone } from './light.js';
 import { Particles, Spray } from './fx.js';
 import { Game } from './game.js';
 import { hud } from './hud.js';
@@ -75,15 +76,15 @@ async function prepareBiome(id, onProgress) {
 function rememberNoise(id) { const l = NOISE_LISTS[id]; if (l && JSON.stringify(store.noise[id]) !== JSON.stringify(l)) { store.noise[id] = l; save(); } }
 const fx = new Particles(scene, shared.textures.dot);
 const spray = new Spray(scene, shared.textures.spray), sole = new THREE.Vector3();
-const journey = new Journey(scene, shared);
+const journey = new Journey(scene, shared), chestBeam = new THREE.Group(); chestBeam.add(cone(beamMaterial(), [0, 0, 0], [0, -0.55, 8], 1.45, 0.05, 0xa8ecff, C.LAMP)); chestBeam.visible = false; game.robot.carry(chestBeam);
 const bubble = new THREE.Mesh(new THREE.SphereGeometry(1.25, 24, 16), new THREE.MeshStandardMaterial({ color: 0x8fd0ff, emissive: 0x3080ff, emissiveIntensity: 0.6, transparent: true, opacity: 0.28, roughness: 0.2, depthWrite: false })); bubble.visible = false; scene.add(bubble);
 // Programs compile on first draw (and the GPU process links them asynchronously, so even renderer.compile() leaves a stall for the first
 // real frame). Draw everything hidden once into a 4×4 target: every pooled obstacle, pickup, orb, bubble, ghost and the gateway.
 const warmTarget = new THREE.WebGLRenderTarget(4, 4), warmList = [];
 function warmUp() {
-  warmList.length = 0; for (const list of Object.values(game.obstacles.pools)) for (const g of list) warmList.push(g); warmList.push(...game.obstacles.pickups, game.obstacles.power, bubble, game.ghost.group, journey.gate, game.sparks.mesh, game.crew.root, game.crew.marks, ...game.crew.meshes, game.obstacles.decals, ...world.shafts); if (river) warmList.push(river.mesh);
+  warmList.length = 0; for (const list of Object.values(game.obstacles.pools)) for (const g of list) warmList.push(g); warmList.push(...game.obstacles.pickups, game.obstacles.power, bubble, game.ghost.group, journey.gate, game.sparks.mesh, game.crew.root, game.crew.marks, ...game.crew.meshes, game.obstacles.decals, chestBeam); for (const m of [world.biome?.beams, world.biome?.shafts]) if (m && !WEBGPU) warmList.push(m); if (river) warmList.push(river.mesh);
   const vis = warmList.map(g => g.visible); for (const g of warmList) { g.visible = true; g.traverse(o => { o.userData.fc = o.frustumCulled; o.frustumCulled = false; if (o.isInstancedMesh && !o.count) { o.count = 1; o.userData.none = true; } }); } // an empty instanced mesh would compile but never draw
-  const t0 = performance.now(); drawHidden(camera); river?.draw(world.sky, true);
+  const t0 = performance.now(); drawHidden(camera); river?.draw(world.sky, true); if (usesComposer()) post.warm();
   warmList.forEach((g, i) => { g.visible = vis[i]; g.traverse(o => { o.frustumCulled = o.userData.fc ?? true; if (o.userData.none) { o.count = 0; o.userData.none = false; } }); });
   perf.note(`warm-up ${(performance.now() - t0).toFixed(1)} ms, ${renderer.info.programs?.length ?? '-'} programs`);
 }
@@ -113,8 +114,12 @@ async function probeFps(tier) {
 
 // ---- Post-processing ---------------------------------------------------------
 const post = makePost(renderer, scene, camera), { composer, bloom } = post; // vignette: a CSS radial gradient over the canvas (#vignette), composited by the browser — no full-screen pass
+const lightAir = () => { world.air = WEBGPU || document.body.classList.contains('hc') ? 0 : C.SHAFTS[quality] ?? 0; if (world.cur) world.applyState(); }; // light in the air: not on Low, not in High-Contrast Mode
 const usesComposer = () => quality === 'high' && !WEBGPU; // only High pays for the render-target chain; Medium and Low draw straight to the canvas with browser MSAA
-function draw() { river?.draw(world.sky); if (usesComposer()) composer.render(); else renderer.render(scene, camera); } // the one way a frame reaches the canvas: the loop, the FPS probe, photo mode and the tests
+function draw() {
+  chestBeam.visible = AIR.lamps.value > 0.01; river?.draw(world.sky);
+  if (usesComposer()) { camera.updateMatrixWorld(); post.light(world.skyU.sunDir.value, AIR.sun.value, world.air ? C.RAYS * world.cur.shafts : 0); composer.render(); } else renderer.render(scene, camera);
+} // the one way a frame reaches the canvas: the loop, the FPS probe, photo mode and the tests
 await firstMaps; switchBiome(firstWorld);
 // Emissives read without bloom: when the bloom pass is off, every emissive material glows a little harder so neon still pops.
 // Scenery only: the pickup's brightness is part of its measured contrast guarantee, so obstacle-kind materials are left alone.
@@ -128,10 +133,10 @@ function setDetail(B = world.biome) {
 }
 function applyTier(q) {
   quality = q; hud.quality(q, autoQuality);
-  bloom.enabled = q === 'high'; renderer.shadowMap.enabled = q !== 'low'; emissiveBoost(q !== 'high');
+  bloom.enabled = game.obstacles.asDrawnMat.visible = q === 'high'; renderer.shadowMap.enabled = q !== 'low'; emissiveBoost(q !== 'high');
   river?.setTier(q); world.setShadows(q); if (!WEBGPU && world.sun.shadow.map) { world.sun.shadow.map.dispose(); world.sun.shadow.map = null; }
   scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
-  fx.budget = spray.budget = q === 'low' ? 0.4 : 1; setDetail(); world.shaftsAllowed = q !== 'low'; if (world.cur) world.applyState();
+  fx.budget = spray.budget = q === 'low' ? 0.4 : 1; setDetail(); lightAir();
   basePixelRatio = Math.min(devicePixelRatio, q === 'low' ? 1 : matchMedia('(pointer: coarse)').matches ? C.MOBILE_PIXEL_RATIO : C.MAX_PIXEL_RATIO); applyScale(qc.scale);
   if (biome) warmUp(); // programs differ per tier (shadows, screen vs render target): re-warm so the first frames of a run compile nothing
   shared.groundSize = groundSize(q); const B = biome, key = B && groundKey(B.def.id, shared.groundSize); // moved up from Low: sharper ground as soon as the Worker has it. Moving down keeps what is there
@@ -274,7 +279,7 @@ const settings = new Settings({
       case 'quality': if (initial) break; if (v === 'auto') autoTier(); else { autoQuality = false; setQuality(v, true); } break;
       case 'dynamicRes': qc.setDynamic(v); break;
       case 'reduceMotion': reduceMotion = v; break;
-      case 'highContrast': HC.desat.value = v ? 0.6 : 0; HC.sat.value = v ? 0.6 : 0; game.obstacles.setOutline(v); document.body.classList.toggle('hc', v); setGrade(renderer, v); if (!initial) warmUp(); /* the other tone curve means other programs */ bloom.threshold = v ? 3 : biome.def.lighting.bloomThreshold; break; // bloom off for scenery: only the pickup core exceeds 3
+      case 'highContrast': HC.desat.value = v ? 0.6 : 0; HC.sat.value = v ? 0.6 : 0; game.obstacles.setOutline(v); document.body.classList.toggle('hc', v); lightAir(); setGrade(renderer, v); if (!initial) warmUp(); /* the other tone curve means other programs */ bloom.threshold = v ? 3 : biome.def.lighting.bloomThreshold; break; // bloom off for scenery: only the pickup core exceeds 3
       case 'palette': setPalette(v); document.documentElement.style.setProperty('--heart', PALETTES[v].heart); document.documentElement.style.setProperty('--accent', PALETTES[v].accent); break;
       case 'showFps': perf.panel.hidden = !v; break;
       case 'cameraDistance': camDist = v; break;

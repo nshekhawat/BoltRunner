@@ -1,12 +1,13 @@
-// Generic environment engine: lights, sky dome, clouds, light shafts, day/night blending, scrolling.
+// Generic environment engine: lights, sky dome, clouds, day/night blending, scrolling.
 // Everything biome-specific (ground, parallax, props, ambient particles, presets) comes from a biome instance via setBiome().
 import * as THREE from 'three';
 import { CONFIG as C } from './config.js';
 import { PHASE } from './biomes/schema.js';
 import { HC, ATM } from './textures.js';
 import { PERIOD, BAND_X, fordGap } from './ground.js';
+import { AIR } from './light.js';
 
-const COLOR_KEYS = ['top', 'horizon', 'fog', 'sun', 'hemiSky', 'hemiGround', 'cloud'], NUM_KEYS = [...Object.keys(PHASE).filter(k => !COLOR_KEYS.includes(k)), 'aurora', 'cover', 'sunAz']; // aurora and cover (cloud amount) are optional in presets (default 0)
+const COLOR_KEYS = ['top', 'horizon', 'fog', 'sun', 'hemiSky', 'hemiGround', 'cloud'], NUM_KEYS = [...Object.keys(PHASE).filter(k => !COLOR_KEYS.includes(k)), 'aurora', 'cover', 'lamps', 'sunAz']; // aurora, cover (cloud amount) and lamps (light cones, 0 by day to 1 at night) are optional in presets (default 0)
 const toState = (p, az) => { const s = {}; for (const k of COLOR_KEYS) s[k] = new THREE.Color(p[k]); for (const k of NUM_KEYS) s[k] = p[k] ?? 0; s.sunAz = p.sunAz ?? az ?? -0.8; return s; }; // also clones a state. az: the world's own sun azimuth, for presets that do not set one
 const preset = (def, i) => toState(def.dayNight[i], def.lighting.sunAz);
 
@@ -59,7 +60,7 @@ const SHADOW_AT = new THREE.Vector3(...C.SHADOW_AT), _c = new THREE.Color();
 
 export class World {
   constructor(scene, shared, camera, flatSky = false) {
-    this.scene = scene; this.camera = camera; this.T = shared.textures; this.speed = 0; this.biome = null; this.flatSky = flatSky; // flatSky: no ShaderMaterial (WebGPU evaluation) → background = horizon colour
+    this.scene = scene; this.camera = camera; this.T = shared.textures; this.speed = 0; this.biome = null; this.air = 0; this.flatSky = flatSky; // flatSky: no ShaderMaterial (WebGPU evaluation) → background = horizon colour
     scene.fog = new THREE.FogExp2(0xd8c9a8, 0.0075);
     this.sun = new THREE.DirectionalLight(0xfff0d0, 2.6); this.sun.castShadow = true; this.sun.shadow.bias = -0.0003; this.sun.shadow.normalBias = 0.07;
     const H = C.SHADOW_HALF; Object.assign(this.sun.shadow.camera, { left: -H, right: H, top: H, bottom: -H, near: 1, far: 160 }).updateProjectionMatrix(); // deep: under a low sun, trees far ahead throw their shadow into view
@@ -75,8 +76,6 @@ export class World {
     this.skyU = skyUniforms(this.T.noise);
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(240, 32, 16), new THREE.ShaderMaterial({ uniforms: this.skyU, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false }));
     this.sky.renderOrder = 1; this.sky.layers.enable(1); scene.add(this.sky); // after every other opaque: the depth test rejects covered sky pixels (no overdraw)
-    this.shafts = []; const sg = new THREE.PlaneGeometry(7, 46);
-    for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ map: this.T.shaft, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.2, fog: false })); m.position.set(-30 + i * 24, 18, -22 - (i % 2) * 8); m.rotation.z = 0.32; scene.add(m); this.shafts.push(m); }
     this.phase = -1; this.phaseOffset = 0; this.blend = 1; this.time = 0; this.cur = null; this.from = null; this.to = null; this.trailBright = 1;
   }
 
@@ -119,8 +118,9 @@ export class World {
     this.scene.fog.color.copy(s.fog); if (this.flatSky) { this.sky.visible = false; (this.scene.background ??= new THREE.Color()).copy(s.horizon); } else this.scene.background = null;
     this.sun.color.copy(s.sun); this.sun.intensity = s.sunI; this.hemi.color.copy(s.hemiSky); this.hemi.groundColor.copy(s.hemiGround); this.hemi.intensity = s.hemiI;
     this.scene.environmentIntensity = s.env; this.eyeLight.intensity = s.eyeLight;
-    for (const m of this.shafts) { m.material.opacity = 0.22 * s.shafts; m.visible = this.shaftsAllowed !== false && s.shafts > 0.02; } // invisible when off: five large additive quads of pure overdraw otherwise
+    AIR.lamps.value = this.air ? s.lamps : 0; AIR.shafts.value = this.air * s.shafts; AIR.sun.value.setScalar(0.4 * s.sun.r + 0.4 * s.sun.g + 0.2 * s.sun.b).lerp(s.sun, 1 - C.LIGHT_PALE); if (this.biome.beams) this.biome.beams.visible = AIR.lamps.value > 0.01; if (this.biome.shafts) this.biome.shafts.visible = AIR.shafts.value > 0.01;
     this.trailBright = s.trail; (this.dustTint ??= new THREE.Color()).copy(s.hemiSky).multiplyScalar(0.55 * s.env + 0.3 * s.hemiI + 0.12).add(_c.copy(s.sun).multiplyScalar(0.16 * s.sunI)); // unlit spray gets about the light that the ground gets: half from the sun, the rest from the sky
+    for (const m of this.biome.dusty) m.color.copy(m.userData.dusty).multiply(this.dustTint);
   }
 
   placeProps() { const B = this.biome; B.still.position.x = B.cover.position.x = BAND_X - ATM.scroll.value; }
@@ -162,7 +162,6 @@ export class World {
       if (s.blink) A.pts.material.opacity = (s.opacity ?? 0.6) * (0.35 + 0.65 * Math.max(0, Math.sin(this.time * s.blink.rate + s.blink.phase)));
       A.pts.geometry.attributes.position.needsUpdate = true;
     }
-    if (this.shafts[0].visible) for (const s of this.shafts) { s.position.x -= dx * 0.5; if (s.position.x < -50) s.position.x += 120; }
     this.sky.position.copy(this.camera.position); this.skyU.time.value = this.time;
   }
 }

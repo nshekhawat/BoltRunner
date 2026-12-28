@@ -103,6 +103,16 @@ export const CONFIG = {
   SPRAY_ROLL: 20,                    // times per second a rolling chaser throws something up behind it
   DIRT_DRY: 0.006, DIRT_WET: 0.035, DIRT_RINSE: 0.3, // how much dirtier the robot gets per step on dry and on wet ground (1 = as dirty as it can be), and how much of it a step in a ford takes off
 
+  // ---- Light in the air (High and Medium) --------------------------------------
+  LIGHT_PALE: 0.4,                   // how far sunlight in the air goes from the sun's colour to grey. In a gold haze gold sparks disappear; this leaves them 89 % of their colour difference where it matters most (jungle at dusk)
+  RAYS: 3,   RAY_SCALE: 0.25,        // High: strength of the sun's rays, and the size of their picture against the screen (the second thing to cut when High is over budget). At 5 the jungle's dusk haze behind the pickup is exactly as bright as makes a black and a white plate equally weak (4.3:1)
+  RAY_TAPS: 24,                      // samples on the way from a pixel to the sun, most of them close to the sun: what stands around it shapes the rays
+  RAY_AIR: [14, 38], RAY_SKY: 0.09,  // u. Rays show in the air between the eye and a thing: hardly any in front of near things, most from the first distance on. Past the second they fade to the sky's share, because fog and sky are painted with sunlight already
+  SHAFTS: { high: 0.85, medium: 0.4 }, SHAFT_LENGTH: 30, // strength and length (u) of the sunbeams between trees. High adds them before the tone curve, which takes half of them away
+  LAMP: 0.4,                         // strength of the cone of light in front of the robot's chest
+
+  KEEP_SHARP: { side: 1.3, ground: 0.05, top: 4.6, robot: 1.6 }, // u. High: what is this close to the middle of the track, off the ground and not above the highest spark is an obstacle, a pickup or a spark; the robot may be higher, this close to x = 0. The last pass keeps all of it crisp and clear
+
   // ---- River -----------------------------------------------------------------
   RIVER_SCALE: { high: 0.5, medium: 0.25 }, // size of the reflection against the picture. The first thing to cut when High is over budget. Low mirrors the baked sky only.
   RIVER_LIFT: 2.6,                   // how much more height the river shows than a flat mirror would (1): whole trees and the sky above them, not just trunks and haze. Things still meet their reflection at the far bank.

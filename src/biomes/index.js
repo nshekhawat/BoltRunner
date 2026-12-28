@@ -8,6 +8,7 @@ import { mulberry32, hashDay } from '../daily.js';
 export const NOISE_LISTS = {}; // biome id → noise field keys it requested (learned on first build; main.js persists and prefetches them)
 import * as geo from './geo.js';
 const { groundShade } = geo;
+import { beamMaterial, cone, shaft, shaftMaterial } from '../light.js';
 import { TILE, WET, PERIOD, BAND_X, loadGround, makeWetAt, reliefAt, fordGap } from '../ground.js';
 export { BIOMES, BIOME_IDS } from './registry.js';
 
@@ -27,9 +28,9 @@ const prim = {
 function makeCtx(shared, inst) {
   const track = t => { inst.textures.add(t); return t; };
   return {
-    THREE, prim, geo, shared, S: 256, viewDir: new THREE.Vector3(...C.CAMERA_LOOK).sub(new THREE.Vector3(...C.CAMERA_POS)).normalize(), // chase-camera view direction (face decor toward it)
+    THREE, prim, geo, cone, shared, S: 256, viewDir: new THREE.Vector3(...C.CAMERA_LOOK).sub(new THREE.Vector3(...C.CAMERA_POS)).normalize(), // chase-camera view direction (face decor toward it)
     leafy: (map, o = {}) => { const { wind = 0.05, glow, ...r } = o, m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, vertexColors: true, ...r }); m.userData.wind = wind; if (glow) m.userData.glow = glow; return m; }, // foliage card material. glow: colour of the sunlight that comes through the leaves
-    puffy: (color, opacity = 0.5) => new THREE.MeshBasicMaterial({ map: shared.textures.smoke, color, opacity, transparent: true, depthWrite: false, side: THREE.DoubleSide }), // steam / dust
+    puffy: (color, opacity = 0.5, dusty) => { const m = new THREE.MeshBasicMaterial({ map: shared.textures.smoke, color, opacity, transparent: true, depthWrite: false, side: THREE.DoubleSide }); if (dusty) m.userData.dusty = m.color.clone(); return m; }, // steam / dust. dusty: it takes the light of the hour, for scenery; a hazard keeps its brightness at night
     std: o => new THREE.MeshStandardMaterial(o), basic: o => new THREE.MeshBasicMaterial(o),
     tex: { canvasTexture: (...a) => track(canvasTexture(...a)), cardTexture: (...a) => track(cardTexture(...a)), heightToNormal: (...a) => track(heightToNormal(...a)), clone: t => { const c = new THREE.CanvasTexture(t.image); c.wrapS = t.wrapS; c.wrapT = t.wrapT; c.colorSpace = t.colorSpace; c.anisotropy = t.anisotropy; c.repeat.copy(t.repeat); return track(c); }, makeNoiseTexture, fbm, smooth, clamp255, mix },
     rnd: seed => () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; }, // deterministic per-biome randomness
@@ -67,9 +68,9 @@ const inMirror = (root, layer) => root.traverse(o => o.layers.enable(layer)); //
 
 // Build a biome instance. A generator: each `yield` is a safe point to give the frame back (Journey builds on idle time).
 export function* buildBiome(def, shared) {
-  const inst = { def, textures: new Set(), root: new THREE.Group(), M: null, layers: [], still: null, cover: null, shade: null, live: [], ambient: [] };
+  const inst = { def, textures: new Set(), root: new THREE.Group(), M: null, layers: [], still: null, cover: null, shade: null, beams: null, shafts: null, dusty: [], live: [], ambient: [] };
   const ctx = inst.ctx = makeCtx(shared, inst), R = mulberry32(hashDay(def.id)); beginRecording(); // R: one fixed layout per world, so what is checked in a screenshot is what everybody plays
-  inst.M = yield* def.makeMaterials(ctx);
+  inst.M = yield* def.makeMaterials(ctx); inst.M.beam = beamMaterial(); inst.M.shaft = shaftMaterial(); inst.dusty = Object.values(inst.M).filter(m => m.userData?.dusty);
   // Ground plane + lane strip, each with the three maps of ground.js. The lane is a see-through strip on top: its cover fades into the ground.
   const surf = def.ground.surface, flat = o => new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, color: new THREE.Color().setScalar(surf.gain ?? 1), ...o });
   inst.groundMat = flat({ transparent: !!surf.mirror }); inst.groundMat.userData.ground = { ...surf, levels: def.ground.levels };
@@ -89,7 +90,7 @@ export function* buildBiome(def, shared) {
   // Props: two bands that scroll with the ground and repeat with it, `still` and ground cover (which Low leaves out). Static parts are merged into one mesh
   // per material and band; named parts stay per prop for the update hooks. Spacing, depth and scale come from the world's own seed. Every prop that
   // stands on the ground gets a soft dark patch beneath it: one more mesh for the whole band.
-  const bands = { still: new THREE.Group(), cover: new THREE.Group() }, taken = []; inst.M.shade = ctx.basic({ map: shared.textures.shade, color: 0x000000, transparent: true, opacity: 0.9, depthWrite: false }); inst.M.shade.userData.order = -3; // userData.order = draw order: ground −5, lane −4, then what lies on them
+  const bands = { still: new THREE.Group(), cover: new THREE.Group() }, taken = [], trees = []; inst.M.shade = ctx.basic({ map: shared.textures.shade, color: 0x000000, transparent: true, opacity: 0.9, depthWrite: false }); inst.M.shade.userData.order = -3; // userData.order = draw order: ground −5, lane −4, then what lies on them
   for (const P of def.props) {
     const gaps = []; for (let t = 0; t < PERIOD - P.every[0] / 2;) { const g = P.every[0] + R() * (P.every[1] - P.every[0]); gaps.push(g); t += g; } const fit = PERIOD / gaps.reduce((a, b) => a + b); let run = R() * PERIOD; // stretched to fill the period exactly, from a start of its own
     for (let i = 0; i < gaps.length; i++) {
@@ -97,14 +98,15 @@ export function* buildBiome(def, shared) {
       if (P.scale) g.scale.setScalar(P.scale[0] + R() * (P.scale[1] - P.scale[0])); let z = 0, room = -1;
       for (let k = 0; k < (P.cover ? 1 : 6); k++) { const t = P.z[0] + R() * (P.z[1] - P.z[0]), d = Math.min(9, ...taken.map(p => Math.hypot(p[0] - x, p[1] - t))); if (d > room) { room = d; z = t; } } // big things keep their distance
       const at = (a, b) => reliefAt(surf, x + BAND_X + a, z + b), y = at(0, 0); g.position.set(x, y, z); // on the ground, however it rises or falls
-      if (!P.cover) { taken.push([x, z]); const s = P.shade !== 0 && groundShade(inst.M.shade, g, y + (P.shade ?? 0), at(0.5, 0) - at(-0.5, 0), at(0, 0.5) - at(0, -0.5)); if (s) bands.still.add(s); }
+      if (P.gaps) trees.push([x, z]); if (!P.cover) { taken.push([x, z]); const s = P.shade !== 0 && groundShade(inst.M.shade, g, y + (P.shade ?? 0), at(0.5, 0) - at(-0.5, 0), at(0, 0.5) - at(0, -0.5)); if (s) bands.still.add(s); }
       if (P.update) g.userData.live = def.props.indexOf(P); bands[P.cover ? 'cover' : 'still'].add(g); if (i % 6 === 5) yield;
     }
     yield;
   }
+  trees.sort((a, b) => a[0] - b[0]).forEach(([x, z], i) => { const n = trees[(i + 1) % trees.length], w = (n[0] - x + PERIOD) % PERIOD; for (let d = 2.5 + R(); d < w - 2.5; d += 1.4 + R() * 2.2) bands.still.add(shaft(inst.M.shaft, (x + d) % PERIOD, 5 + R() * 4, z + (n[1] - z) * d / w, 0.35 + R() * 0.7)); }); // thin sunbeams fall through the gaps between big trees
   for (const [k, band] of Object.entries(bands)) {
     mergeStatic(band); for (const c of [...band.children]) { let n = 0; c.traverse(o => { n += o.isMesh ? 1 : 0; }); if (!n) band.remove(c); } // all of it was merged
-    yield; doubleAlongX(band, PERIOD); inst[k] = band; inst.root.add(band); for (const c of band.children) { if (c.userData.live !== undefined) inst.live.push({ def: def.props[c.userData.live], g: c }); c.renderOrder = c.material?.userData.order ?? 0; if (c.material === inst.M.shade) inst.shade = c; else inMirror(c, 2); } yield;
+    yield; doubleAlongX(band, PERIOD); inst[k] = band; inst.root.add(band); for (const c of band.children) { if (c.userData.live !== undefined) inst.live.push({ def: def.props[c.userData.live], g: c }); c.renderOrder = c.material?.userData.order ?? 0; if (c.material === inst.M.shade) inst.shade = c; else if (c.material === inst.M.beam) inst.beams = c; else if (c.material === inst.M.shaft) { inst.shafts = c; c.frustumCulled = false; } else inMirror(c, 2); } yield;
   }
   yield;
   for (const A of def.particles.ambient) { const a = makeAmbient(A, shared, R); inst.ambient.push(a); inst.root.add(a.pts); }

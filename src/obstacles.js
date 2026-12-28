@@ -55,6 +55,7 @@ export class Obstacles {
     // drawn with depth test off so it shows through fog, rain, snow and dust. This is the contrast guarantee.
     this.haloMat = new THREE.SpriteMaterial({ map: shared.textures.disc, color: 0xffffff, transparent: true, depthTest: false, depthWrite: false, opacity: 1, fog: false });
     this.rimMat = new THREE.SpriteMaterial({ map: shared.textures.disc, color: 0xffffff, transparent: true, depthTest: false, depthWrite: false, opacity: 0.9, fog: false }); // complement-hue ring around the plate
+    this.asDrawnMat = new THREE.SpriteMaterial({ map: shared.textures.disc, alphaTest: 0.5, transparent: true, colorWrite: false, depthFunc: THREE.AlwaysDepth, polygonOffset: true, polygonOffsetUnits: -(2 ** 25), fog: false }); this.asDrawnMat.visible = false; // High only: writes depth 0 over the plate, which nothing else has. It tells the last pass to leave these pixels as they are: any light on top would break the 4.5:1
     this.beamMat = new THREE.MeshBasicMaterial({ map: shared.textures.streak, color: 0xffffff, transparent: true, depthWrite: false, opacity: 0, fog: false, side: THREE.DoubleSide });
     this.sceneL = 0.5; this.plateDark = true; this.plateTarget = new THREE.Color(); this._v2 = new THREE.Vector2(); this._v3 = new THREE.Vector3(); this._px = new Uint8Array(BG * BG * 4); this._lum = new Float32Array(BG * BG);
     // Occlusion under the obstacles: one draw for all of them, outside their groups, so it never counts toward an obstacle's size.
@@ -78,7 +79,7 @@ export class Obstacles {
     for (let k = 0; k < 4; k++) { const knob = new THREE.Mesh(PICK.knobGeo, PICK.ring); knob.position.set(Math.cos(k * Math.PI / 2) * 0.72, Math.sin(k * Math.PI / 2) * 0.72, 0); knob.userData.keep = true; knob.renderOrder = 13; ring.add(knob); } // knobs make the spin visible
     for (const m of [core, ring]) { const o = new THREE.Mesh(m.geometry, this.pickOutline); o.scale.setScalar(1.08); o.userData.noOutline = true; o.userData.keep = true; m.add(o); } // thin rim outline
     const rim = new THREE.Sprite(this.rimMat); rim.scale.setScalar(2.05); rim.renderOrder = 9; body.add(rim);
-    const halo = new THREE.Sprite(this.haloMat); halo.scale.setScalar(1.75); halo.name = 'halo'; halo.renderOrder = 10; body.add(halo); // draw order: beam/rim 9 → halo 10 → shell 11 → core 12 → ring 13
+    const halo = new THREE.Sprite(this.haloMat); halo.scale.setScalar(1.75); halo.name = 'halo'; halo.renderOrder = 10; body.add(halo); const mark = new THREE.Sprite(this.asDrawnMat); mark.renderOrder = 15; halo.add(mark); // draw order: beam/rim 9 → halo 10 → shell 11 → core 12 → ring 13
     const beam = new THREE.Mesh(PICK.beamGeo, this.beamMat); beam.name = 'beam'; beam.userData.keep = true; beam.position.y = 30; beam.rotation.y = 0.5; beam.renderOrder = 9; g.add(beam);
     const shell = new THREE.Group(); shell.name = 'shell'; body.add(shell);
     const dbg = new THREE.Mesh(new THREE.BoxGeometry(DEFS.pickup.boxes[0][2], DEFS.pickup.boxes[0][3], 1), this.dbgMat); dbg.position.y = C.PICKUP_HEIGHT; dbg.visible = false; g.add(dbg);

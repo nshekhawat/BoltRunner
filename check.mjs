@@ -34,6 +34,7 @@ sock.onmessage = ({ data }) => {
   if (m.method === 'Runtime.exceptionThrown') lines.push(`[EXCEPTION] ${m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text}`);
   if (m.method === 'Network.responseReceived' && m.params.response.status >= 400) lines.push(`[HTTP ${m.params.response.status}] ${m.params.response.url}`);
   if (m.method === 'Network.loadingFailed') lines.push(`[NETFAIL] ${m.params.errorText}`);
+  if (m.method === 'Log.entryAdded' && m.params.entry.source === 'rendering' && !m.params.entry.text.includes('GPU stall due to ReadPixels')) lines.push(`[${m.params.entry.level}] ${m.params.entry.text}`); // WebGL's own errors: a broken framebuffer draws black and throws nothing. Reading pixels back is what the tests do on purpose
 };
 await send('Runtime.enable'); await send('Network.enable'); await send('Log.enable');
 if (args.includes('--mobile')) { // Samsung Galaxy S24 Ultra CSS viewport

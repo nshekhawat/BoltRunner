@@ -45,7 +45,7 @@ export class Robot {
     this.torso.add(rbox(0.5, 0.3, 0.06, M.robotAccent, 0, 0.4, 0.26, 0.03));
     this.torso.add(rbox(0.6, 0.14, 0.44, M.robotDark, 0, 0.0, 0, 0.05), rbox(0.4, 0.34, 0.16, M.robotDark, 0, 0.42, -0.3, 0.05), new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.18, 0.12, 16), M.robotDark).translateY(0.72)); // hips, backpack, neck
     for (const x of [-0.13, 0.13]) { const e = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.12, 12), M.robotMetal); e.position.set(x, 0.24, -0.35); this.torso.add(e); } for (const [x, y] of [[-0.29, 0.6], [0.29, 0.6], [-0.29, 0.12], [0.29, 0.12]]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.02, 8), M.robotDark); b.rotation.x = Math.PI / 2; b.position.set(x, y, 0.262); this.torso.add(b); } // thrusters, bolts
-    this.chest = new THREE.Mesh(new THREE.CircleGeometry(0.07, 16), M.robotEye); this.chest.position.set(0, 0.4, 0.295); this.torso.add(this.chest);
+    this.chest = new THREE.Mesh(new THREE.CircleGeometry(0.07, 16), M.robotEye); this.chest.position.set(0, 0.4, 0.295); this.torso.add(this.chest); this.lamp = new THREE.Object3D(); this.lamp.position.copy(this.chest.position); this.torso.add(this.lamp); // lamp: where the light on the chest starts
     // Arms
     this.arms = [-0.42, 0.42].map(x => {
       const sh = new THREE.Group(); sh.position.set(x, 0.62, 0); sh.add(sphere(0.1, M.robotDark));
@@ -106,6 +106,8 @@ export class Robot {
   // Ghost: same rig, translucent clones of the materials, no trail.
   static ghost(shared, draw) { const g = {}; for (const k of ['robotMetal', 'robotAccent', 'robotDark', 'robotEye', 'robotGlass']) { g[k] = shared[k].clone(); g[k].transparent = true; g[k].opacity = 0.3; g[k].depthWrite = false; } const r = new Robot(g, draw); r.trail.visible = false; r.group.traverse(o => { o.castShadow = false; }); r.group.position.set(-0.9, 0, -1.6); return r; }
 
+  // The cone of light in front of the chest (light.js). It points straight ahead however far the robot leans, and falls when the robot falls.
+  carry(beam) { this.beam = beam; beam.rotation.order = 'YXZ'; beam.rotation.y = C.ROBOT_TURN; this.group.add(beam); }
   // World position of the foot that carries the weight: the lower one.
   planted(out) { const [a, b] = this.legs, y = a.userData.foot.getWorldPosition(this._tmp).y; b.userData.foot.getWorldPosition(out); if (y < out.y) out.copy(this._tmp); return out; }
   // Dirt builds up over a run and washes off in water. by: how much one step adds, below 0 it rinses. color: of the ground here; in Journey old mud slowly gives way to new snow.
@@ -172,6 +174,7 @@ export class Robot {
     // Hit flash: red-orange emissive strobe
     const flashing = s.hitFlash > 0 && Math.floor(s.hitFlash * 24) % 2 === 0;
     const M = this.paintMat; M.emissive.setHex(flashing ? 0xff5a1a : 0x000000); M.emissiveIntensity = flashing ? 1.2 : 0;
+    if (this.beam?.visible) { this.group.worldToLocal(this.lamp.getWorldPosition(this.beam.position)); this.beam.rotation.x = Math.max(0, lean - 0.45); }
     this.updateTrail(dt, s);
     return step;
   }

@@ -252,13 +252,12 @@ export function makeSharedMaterials() {
     }
     const t = new THREE.DataTexture(d, N, N); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
   })();
-  const shaft = canvasTexture(64, (x, y, u, v) => { const a = Math.sin(u * Math.PI) ** 2 * (1 - v) * v * 4; return [255, 240, 200, clamp255(a * 255)]; }, { clamp: true });
   const disc = canvasTexture(64, (x, y, u, v) => { const d = Math.hypot(u - 0.5, v - 0.5) * 2, a = d < 0.7 ? 1 : Math.max(0, 1 - (d - 0.7) / 0.3); return [255, 255, 255, clamp255(a * a * 255)]; }, { clamp: true }); // halo plate: solid centre, soft rim
   const shade = canvasTexture(64, (x, y, u, v) => { const d = Math.cbrt(Math.abs(u * 2.05 - 1.025) ** 3 + Math.abs(v * 2.05 - 1.025) ** 3), a = 1 - smooth(Math.min(1, Math.max(0, (d - 0.2) / 0.8))); return [255, 255, 255, clamp255(a * 255)]; }, { srgb: false, clamp: true }); // occlusion decals: nearly black in the middle, which shows only under raised things such as cars, and still dark at the edge of whatever stands on it
   const dot = canvasTexture(32, (x, y, u, v) => { const d = Math.hypot(u - 0.5, v - 0.5) * 2, a = Math.max(0, 1 - d); return [255, 255, 255, clamp255(a * a * 255)]; });
   const streakTex = canvasTexture(32, (x, y, u, v) => { const a = Math.max(0, 1 - Math.abs(u - 0.5) * 6) * Math.sin(v * Math.PI); return [255, 255, 255, clamp255(a * 255)]; });
   return {
-    textures: { noise, smoke, spray, shaft, dot, disc, shade, streak: streakTex, metalMap, metalRough, metalNormal, paintRough, paintNormal },
+    textures: { noise, smoke, spray, dot, disc, shade, streak: streakTex, metalMap, metalRough, metalNormal, paintRough, paintNormal },
     paint, blobMap: dot, slow, // slow: the noise texture's two channels as numbers, for wetAt()
     robotMetal: soil({ map: metalMap, roughnessMap: metalRough, normalMap: metalNormal, normalScale: new THREE.Vector2(0.12, 0.12), color: 0xdde2ea, roughness: 0.55, metalness: 0.95 }),
     robotAccent: soil({ map: paint(255, 138, 61, 48), roughnessMap: paintRough, normalMap: paintNormal, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 1, metalness: 0.15 }),

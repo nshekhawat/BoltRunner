@@ -22,8 +22,8 @@ export default {
   dayNight: [ // misty dawn, bright noon with god-rays, golden dusk, blue-green night full of fireflies
     { ...PH, top: 0x6a90a8, horizon: 0xd0e0c0, fog: 0xa8c0a8, sun: 0xffe0c0, sunI: 2.4, hemiSky: 0xa0c0b0, hemiGround: 0x304030, env: 1.08, elev: 0.18, stars: 0, shafts: 0.6, eyeLight: 2, trail: 1.0 },
     { ...PH, top: 0x3f8fb8, horizon: 0xcfe0c0, fog: 0xa9c0a0, sun: 0xffedc0, sunI: 5.2, hemiSky: 0x90d090, hemiGround: 0x203820, hemiI: 0.55, env: 0.8, elev: 0.75, stars: 0, shafts: 0.22, eyeLight: 0, trail: 0.8 },
-    { ...PH, top: 0x4090d4, horizon: 0xff8830, fog: 0xc08c68, sun: 0xffa84c, sunI: 8.6, hemiSky: 0x88a4d0, hemiGround: 0x40341c, hemiI: 0.3, env: 0.71, elev: 0.2, sunAz: 0.5, stars: 0, shafts: 0.8, eyeLight: 2, trail: 1.1, cloud: 0xffa098 },
-    { ...PH, top: 0x040c12, horizon: 0x10302a, fog: 0x0c1c18, sun: 0x8fb8c0, sunI: 0.4, hemiSky: 0x204838, hemiGround: 0x081008, hemiI: 0.35, env: 0.12, elev: -0.3, stars: 0.9, shafts: 0, eyeLight: 7, trail: 1.6, cloud: 0x102820 },
+    { ...PH, top: 0x4090d4, horizon: 0xff8830, fog: 0xc08c68, sun: 0xffa84c, sunI: 8.6, hemiSky: 0x88a4d0, hemiGround: 0x40341c, hemiI: 0.3, env: 0.71, elev: 0.2, sunAz: 0.5, stars: 0, shafts: 0.8, lamps: 0.35, eyeLight: 2, trail: 1.1, cloud: 0xffa098 },
+    { ...PH, top: 0x040c12, horizon: 0x10302a, fog: 0x0c1c18, sun: 0x8fb8c0, sunI: 0.4, hemiSky: 0x204838, hemiGround: 0x081008, hemiI: 0.35, env: 0.12, elev: -0.3, stars: 0.9, lamps: 1, shafts: 0, eyeLight: 7, trail: 1.6, cloud: 0x102820 },
   ],
 
   *makeMaterials(ctx) {
@@ -95,8 +95,8 @@ export default {
     { every: [1.8, 4], z: [-6.2, -2.6], scale: [0.5, 1.1], cover: true, make: (ctx, M, i) => ctx.prim.group().add(ctx.geo.tuft(M.fern, 1.9, 1.15, 3, i, 0.1)) },
     { every: [3.4, 6], z: [2.7, 5], scale: [0.35, 0.65], cover: true, make: (ctx, M, i) => ctx.prim.group().add(ctx.geo.tuft(M.fern, 1.7, 0.9, 2, i + 50, 0.1)) },
     { every: [1.6, 5], z: [-23, -19.4], scale: [0.8, 1.7], cover: true, make: (ctx, M, i) => ctx.prim.group().add(ctx.geo.tuft(M.fern, 1.9, 1.15, 3, i + 90, 0.1)) },
-    { every: [44, 74], z: [-6.1, -5], make: (ctx, M, i) => tree(ctx, M, 7.5 + i % 3, i + 40) }, // close enough for their evening shadows to cross the track
-    { every: [18, 34], z: [-26, -20.6], make: (ctx, M, i) => tree(ctx, M, 7.5 + i % 3, i + 60) },
+    { every: [44, 74], z: [-6.1, -5], gaps: true, make: (ctx, M, i) => tree(ctx, M, 7.5 + i % 3, i + 40) }, // close enough for their evening shadows to cross the track
+    { every: [18, 34], z: [-26, -20.6], gaps: true, make: (ctx, M, i) => tree(ctx, M, 7.5 + i % 3, i + 60) },
     { every: [18, 36], z: [-24, -20.2], scale: [0.42, 0.56], make: (ctx, M, i) => tree(ctx, M, 7.5, i + 80) }, // young ones, whole in the reflection
     { every: [26, 52], z: [-22.5, -20.4], make: (ctx, M, i) => pillar(ctx, M, 1.8 + (i % 3) * 1.2, true) },
     { every: [18, 40], z: [-5.8, -3.8], scale: [0.6, 1.1], make: mossyRock },

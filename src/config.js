@@ -97,6 +97,12 @@ export const CONFIG = {
 
   GLINT: [1.2, 4],                   // brightest the sun may shine back from wet ground (1 = white): along the lane, where the next obstacle must stay clear, and from 6 u beside it.
 
+  // ---- Spray and dirt --------------------------------------------------------
+  SPRAY_TOP: 1.2,                    // u. Nothing thrown up by a foot rises higher, so it never hides what comes next. How much flies: particles.ground of each world.
+  SPRAY_LAND: [1.65, 2.3],           // a landing against a step: speed, and amount per foot
+  SPRAY_ROLL: 20,                    // times per second a rolling chaser throws something up behind it
+  DIRT_DRY: 0.006, DIRT_WET: 0.035, DIRT_RINSE: 0.3, // how much dirtier the robot gets per step on dry and on wet ground (1 = as dirty as it can be), and how much of it a step in a ford takes off
+
   // ---- River -----------------------------------------------------------------
   RIVER_SCALE: { high: 0.5, medium: 0.25 }, // size of the reflection against the picture. The first thing to cut when High is over budget. Low mirrors the baked sky only.
   RIVER_LIFT: 2.6,                   // how much more height the river shows than a flat mirror would (1): whole trees and the sky above them, not just trunks and haze. Things still meet their reflection at the far bank.

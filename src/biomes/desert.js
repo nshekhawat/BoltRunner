@@ -94,7 +94,9 @@ export default {
   particles: {
     ambient: [{ count: 160, color: 0xfff2d0, size: 0.09, opacity: 0.5, vel: [-0.4, 0, 0], sway: 0.3, area: { x: [-10, 30], y: [0, 8], z: [-8, 8] } }],
     impact: { colors: [0xffd060, 0xff8a30, 0xfff0a0], n: 40, speed: 9, gravity: -30, life: 0.7 },
-    trail: { colors: [0xe8d0a0, 0xd0b080] },
+    ground: { // sand and dust; dark mud in the few damp patches
+      soil: 0xa8683c, dry: { colors: [0xecd2b4, 0xdcb894, 0xf4e0c8], drops: 3, clumps: 0.4, mist: 4.5 }, wet: { colors: [0x7a4c30, 0x5e3a26], drops: 6, clumps: 1.5, mist: 0.4 }, flood: { colors: [0xd8c4a8, 0xb89a78], drops: 10, clumps: 0, mist: 0.6 },
+    },
   },
   obstacles: { // small cactus · tall saguaro · cluster of 3 · vulture · steam vent · tumbleweed
     small: { impact: 'thud', makeMesh: (ctx, M) => cactus(ctx, M, 0.9, 1.0, 0) },

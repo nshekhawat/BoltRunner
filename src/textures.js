@@ -202,6 +202,26 @@ export function heightToNormal(h, size, strength = 2, repeat = 1) {
 export const clamp255 = v => Math.max(0, Math.min(255, v));
 export const mix = (a, b, t) => a + (b - a) * t;
 
+// ---- Dirt on the robot -----------------------------------------------------
+// Splashes that spread from the feet up. The attribute `dirt` (robot.js) says how much of it a part can catch. The pattern is laid out in the coordinates of each joint, so it
+// stays on the metal while the limbs swing. Robot.soil() writes the uniforms: one robot gets dirty, its ghost and its echoes do not.
+export const DIRT = { level: { value: 0 }, color: { value: new THREE.Color() } };
+function soil(o) {
+  const m = new THREE.MeshStandardMaterial(o); m.customProgramCacheKey = () => 'dirt';
+  m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, { uNoise: ATM.noise, uDirt: DIRT.level, uDirtColor: DIRT.color });
+    s.vertexShader = put(put(s.vertexShader, 'void main() {', 'attribute float dirt; varying vec4 vDirt;\n', false), '#include <begin_vertex>', `
+      vDirt = vec4(position, dirt);
+      #ifdef USE_SKINNING
+        vDirt.xyz += skinIndex.x * 0.37; // another part of the pattern for every joint: two legs alike would look painted
+      #endif`);
+    s.fragmentShader = put(put(put(s.fragmentShader, 'void main() {', 'uniform sampler2D uNoise; uniform float uDirt; uniform vec3 uDirtColor; varying vec4 vDirt;\n', false), '#include <map_fragment>', `
+      vec2 dU = vDirt.xy * 1.3 + vDirt.z * vec2(0.9, 0.5); float dF = texture2D(uNoise, dU * 3.7 + 0.31).g, dN = texture2D(uNoise, dU).r * 0.55 + dF * 0.45, dA = mix(0.2, 0.78, uDirt * vDirt.w), dM = 1.0 - smoothstep(dA - 0.05, dA + 0.05, dN);
+      diffuseColor.rgb = mix(diffuseColor.rgb, uDirtColor * (0.6 + 0.8 * dF), dM * 0.94);`), '#include <metalnessmap_fragment>', '\n roughnessFactor = mix(roughnessFactor, 0.85, dM); metalnessFactor *= 1.0 - dM;');
+  };
+  return m;
+}
+
 // Brushed metal + scratched paint used by the robot (and available to biomes through ctx.shared).
 export function makeSharedMaterials() {
   const S = 256, std = o => new THREE.MeshStandardMaterial(o);
@@ -220,18 +240,29 @@ export function makeSharedMaterials() {
   const slow = slowNoise(), { r: cA, g: cB } = slow;
   const noise = canvasTexture(256, (x, y) => { const i = y * 256 + x; return [cA[i] * 255, cB[i] * 255, 0]; }, { srgb: false }); ATM.noise.value = noise; // sky clouds + ground macro variation
   const smoke = canvasTexture(128, (x, y, u, v) => { const n = cB[(y * 2) * 256 + x * 2], ex = Math.sin(u * Math.PI), up = Math.min(1, (1 - v) * 5) * Math.min(1, v * 2.2), a = Math.max(0, n * 2.1 - 0.62) * ex * ex * up; return [255, 255, 255, clamp255(a * 255)]; }, { clamp: true });
-  const puff = canvasTexture(64, (x, y, u, v) => { const d = Math.hypot(u - 0.5, v - 0.5) * 2, n = cA[(y * 4) * 256 + x * 4]; return [255, 255, 255, clamp255(Math.max(0, 1 - d) * Math.min(1, n * 1.7) * 255)]; }, { clamp: true });
+  const spray = (() => { // the shapes of Spray (fx.js), two by two: a drop lying along its path, a lump lit from above, a puff of mist, rings on water. White where they are clear, so no dark rims
+    const N = 128, d = new Uint8Array(N * N * 4), u = t => smooth(Math.min(1, Math.max(0, t)));
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const tile = (i >> 6) + (j >> 6) * 2, a = ((i & 63) + 0.5) / 64 - 0.5, b = ((j & 63) + 0.5) / 64 - 0.5, n = cA[(j & 63) * 1024 + (i & 63) * 4], m = cB[(j & 63) * 1024 + (i & 63) * 4], r = Math.hypot(a, b) * 2; let v = 1, o = 0;
+      if (tile === 0) { o = 1 - u((Math.hypot(a / (0.11 + 0.09 * (b + 0.45)), b / 0.45) - 0.72) / 0.28); v = 0.7 + 0.3 * u((a + b * 0.3 + 0.16) * 5); }
+      else if (tile === 1) { o = 1 - u((r - 0.62 - (n - 0.5) * 0.9) * 9); v = Math.min(1, Math.max(0.3, 0.72 + (b - a) * 0.75 + (m - 0.5) * 0.9)); }
+      else if (tile === 2) o = Math.max(0, 1 - r) ** 1.3 * Math.min(1, Math.max(0, n * 2.8 - 0.7));
+      else o = u(1 - Math.abs(r - 0.82) / 0.13) + 0.45 * u(1 - Math.abs(r - 0.5) / 0.1);
+      const k = (j * N + i) * 4; d[k] = d[k + 1] = d[k + 2] = v * 255; d[k + 3] = Math.min(1, o) * 255;
+    }
+    const t = new THREE.DataTexture(d, N, N); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+  })();
   const shaft = canvasTexture(64, (x, y, u, v) => { const a = Math.sin(u * Math.PI) ** 2 * (1 - v) * v * 4; return [255, 240, 200, clamp255(a * 255)]; }, { clamp: true });
   const disc = canvasTexture(64, (x, y, u, v) => { const d = Math.hypot(u - 0.5, v - 0.5) * 2, a = d < 0.7 ? 1 : Math.max(0, 1 - (d - 0.7) / 0.3); return [255, 255, 255, clamp255(a * a * 255)]; }, { clamp: true }); // halo plate: solid centre, soft rim
   const shade = canvasTexture(64, (x, y, u, v) => { const d = Math.cbrt(Math.abs(u * 2.05 - 1.025) ** 3 + Math.abs(v * 2.05 - 1.025) ** 3), a = 1 - smooth(Math.min(1, Math.max(0, (d - 0.2) / 0.8))); return [255, 255, 255, clamp255(a * 255)]; }, { srgb: false, clamp: true }); // occlusion decals: nearly black in the middle, which shows only under raised things such as cars, and still dark at the edge of whatever stands on it
   const dot = canvasTexture(32, (x, y, u, v) => { const d = Math.hypot(u - 0.5, v - 0.5) * 2, a = Math.max(0, 1 - d); return [255, 255, 255, clamp255(a * a * 255)]; });
   const streakTex = canvasTexture(32, (x, y, u, v) => { const a = Math.max(0, 1 - Math.abs(u - 0.5) * 6) * Math.sin(v * Math.PI); return [255, 255, 255, clamp255(a * 255)]; });
   return {
-    textures: { noise, smoke, puff, shaft, dot, disc, shade, streak: streakTex, metalMap, metalRough, metalNormal, paintRough, paintNormal },
+    textures: { noise, smoke, spray, shaft, dot, disc, shade, streak: streakTex, metalMap, metalRough, metalNormal, paintRough, paintNormal },
     paint, blobMap: dot, slow, // slow: the noise texture's two channels as numbers, for wetAt()
-    robotMetal: std({ map: metalMap, roughnessMap: metalRough, normalMap: metalNormal, normalScale: new THREE.Vector2(0.12, 0.12), color: 0xdde2ea, roughness: 0.55, metalness: 0.95 }),
-    robotAccent: std({ map: paint(255, 138, 61, 48), roughnessMap: paintRough, normalMap: paintNormal, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 1, metalness: 0.15 }),
-    robotDark: std({ color: 0x1d2128, roughness: 0.55, metalness: 0.35 }),
+    robotMetal: soil({ map: metalMap, roughnessMap: metalRough, normalMap: metalNormal, normalScale: new THREE.Vector2(0.12, 0.12), color: 0xdde2ea, roughness: 0.55, metalness: 0.95 }),
+    robotAccent: soil({ map: paint(255, 138, 61, 48), roughnessMap: paintRough, normalMap: paintNormal, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 1, metalness: 0.15 }),
+    robotDark: soil({ color: 0x1d2128, roughness: 0.55, metalness: 0.35 }),
     robotGlass: std({ color: 0x05070a, roughness: 0.06, metalness: 0.4 }),
     robotEye: std({ color: 0x9ff8ff, emissive: 0x30e0ff, emissiveIntensity: 1.9, roughness: 0.3 }),
   };

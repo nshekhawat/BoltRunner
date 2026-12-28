@@ -110,7 +110,9 @@ export default {
   particles: {
     ambient: [{ count: 260, color: 0xa8c0ff, size: 0.6, opacity: 0.2, texture: 'streak', additive: true, vel: [-2, -16, 0], scroll: 0.5, area: { x: [-12, 44], y: [0, 16], z: [-14, -1.5] } }], // rain streaks, behind the lane; additive = no sorting, no depth writes, cheaper overdraw
     impact: { colors: [0x40f0ff, 0xff3fb0, 0xffffff], n: 40, speed: 9, gravity: -30, life: 0.7 },
-    trail: { colors: [0x8090b0, 0xa0b0c8] },
+    ground: { // rain on asphalt: fine spray, sheets of water in the puddles
+      soil: 0x2c2d33, dry: { colors: [0x9aa8c4, 0xb8c4dc], drops: 2, clumps: 0, mist: 0.5 }, wet: { colors: [0xa8b8d8, 0xd0dcf0], drops: 6, clumps: 0, mist: 0.8 }, flood: { colors: [0xb8c8e8, 0xe8f0ff], drops: 13, clumps: 0, mist: 1.2 },
+    },
   },
   obstacles: { // traffic cone · hydrant + post box · oil drums · delivery drone · manhole steam · runaway trolley
     small: { impact: 'plastic', makeMesh: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.box(0.9, 0.06, 0.9, M.cone, 0, 0.03, 0), P.cone(0.32, 0.95, M.cone, 0, 0.5, 0, 12), P.cyl(0.2, 0.25, 0.14, M.coneBand, 0, 0.62, 0, 12)); return g; } },

@@ -6,18 +6,22 @@ import { CONFIG as C } from './config.js';
 import { DUCK_HEIGHT } from './spawn.js';
 import { PAINTS, TRAILS } from './cosmetics.js';
 import { cosmetic } from './seed.js';
+import { DIRT } from './textures.js';
 
 const rbox = (w, h, d, mat, x = 0, y = 0, z = 0, r = 0.06) => { const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, r), mat); m.position.set(x, y, z); return m; };
 const sphere = (r, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 14), mat); m.position.set(x, y, z); return m; };
 const TRAIL_N = 28, SKINS = ['robotMetal', 'robotAccent', 'robotDark', 'robotGlass', 'robotEye']; let skins = null; // the skinned geometry per material, shared by every robot
 export const STYLES = { bolt: { label: 'Bolt', head: 'bolt', wide: 1, tall: 1, eye: 1 }, cube: { label: 'Cubo', head: 'cube', wide: 1.1, tall: 0.95, eye: 1.2 }, pip: { label: 'Pip', head: 'pip', wide: 0.9, tall: 0.9, eye: 1.4 }, tank: { label: 'Tank', head: 'tank', wide: 1.2, tall: 1.05, eye: 0.8 } };
 
+// How dirty a robot can get, by height above the ground while it stands straight: feet and shins all over, splashes up to the waist, a few specks above.
+const DIRTY = [[0.3, 1], [0.7, 0.5], [1, 0.24], [1.5, 0.1], [2.2, 0.04]], dirtAt = y => { let a = DIRTY[0]; if (y <= a[0]) return a[1]; for (const b of DIRTY) { if (y < b[0]) return a[1] + (b[1] - a[1]) * (y - a[0]) / (b[0] - a[0]); a = b; } return a[1]; };
 // All parts in one vertex buffer, sorted by material: one geometry per material, each a stretch of the same index.
 function foldSkins(M, bones, parts) {
+  const at = new THREE.Vector3();
   const counts = SKINS.map(() => 0), list = SKINS.flatMap((key, k) => parts.filter(p => p.material === M[key]).map(p => {
     p.updateMatrix(); const g = (p.geometry.index ? p.geometry.toNonIndexed() : p.geometry.clone()).applyMatrix4(p.matrix), n = g.attributes.position.count, index = new Uint8Array(n * 4), weight = new Uint8Array(n * 4), b = bones.indexOf(p.parent);
     for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(a)) g.deleteAttribute(a); g.clearGroups(); counts[k] += n;
-    for (let i = 0; i < n; i++) { index[i * 4] = b; weight[i * 4] = 255; } g.setAttribute('skinIndex', new THREE.BufferAttribute(index, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4, true)); return g; }));
+    const dirt = new Uint8Array(n); p.parent.updateWorldMatrix(true, false); for (let i = 0; i < n; i++) { index[i * 4] = b; weight[i * 4] = 255; dirt[i] = dirtAt(at.fromBufferAttribute(g.attributes.position, i).applyMatrix4(p.parent.matrixWorld).y) * 255; } g.setAttribute('dirt', new THREE.BufferAttribute(dirt, 1, true)); g.setAttribute('skinIndex', new THREE.BufferAttribute(index, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4, true)); return g; }));
   const all = mergeVertices(mergeGeometries(list, false)), ball = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.5); let from = 0;
   return counts.map(n => { const g = new THREE.BufferGeometry(); g.setIndex(all.index); for (const [k, a] of Object.entries(all.attributes)) g.setAttribute(k, a); g.setDrawRange(from, n); from += n; g.boundingSphere = ball; return g; });
 }
@@ -73,7 +77,7 @@ export class Robot {
     this.blob = new THREE.Mesh(new THREE.CircleGeometry(0.62, 24), new THREE.MeshBasicMaterial({ color: 0x000000, map: M.blobMap ?? null, transparent: true, opacity: 0.42, depthWrite: false })); this.blob.rotation.x = -Math.PI / 2; this.blob.position.set(0, 0.015, 0); this.blob.renderOrder = -1;
     if (draw) this.fold(M); this.setStyle('bolt');
     this._boxes = [{}, {}, {}]; this.time = 0; this.phase = 0; this.blink = 2; this.blinkT = 0; this.glance = 0; this.sqKind = 1; this.sqT = 9; this.stumble = 0; this.fallS = 1; this.wasGrounded = true; this.prevSin = 0;
-    this._tmp = new THREE.Vector3();
+    this._tmp = new THREE.Vector3(); this._c = new THREE.Color(); this.dirt = 0;
   }
 
   // Everything is one skinned geometry, drawn once per material: five draws instead of thirty-one, and one in the shadow pass. Every Group of the rig is a
@@ -101,6 +105,13 @@ export class Robot {
   setTrail(id) { this.trailStyle = TRAILS[id] ?? TRAILS.biome; if (this.trailStyle.color) this.trailColor.setHex(this.trailStyle.color); else if (!this.trailStyle.rainbow && this.biomeTrail) this.trailColor.setHex(this.biomeTrail); }
   // Ghost: same rig, translucent clones of the materials, no trail.
   static ghost(shared, draw) { const g = {}; for (const k of ['robotMetal', 'robotAccent', 'robotDark', 'robotEye', 'robotGlass']) { g[k] = shared[k].clone(); g[k].transparent = true; g[k].opacity = 0.3; g[k].depthWrite = false; } const r = new Robot(g, draw); r.trail.visible = false; r.group.traverse(o => { o.castShadow = false; }); r.group.position.set(-0.9, 0, -1.6); return r; }
+
+  // World position of the foot that carries the weight: the lower one.
+  planted(out) { const [a, b] = this.legs, y = a.userData.foot.getWorldPosition(this._tmp).y; b.userData.foot.getWorldPosition(out); if (y < out.y) out.copy(this._tmp); return out; }
+  // Dirt builds up over a run and washes off in water. by: how much one step adds, below 0 it rinses. color: of the ground here; in Journey old mud slowly gives way to new snow.
+  soil(by, color) { const c = DIRT.color.value; if (by > 0) { if (this.dirt < 0.02) c.setHex(color); else c.lerp(this._c.setHex(color), Math.min(1, by * 4)); } this.dirt = Math.min(1, Math.max(0, this.dirt + by)); }
+  settle(dt) { DIRT.level.value += (this.dirt - DIRT.level.value) * Math.min(1, dt * 5); } // per frame: no jumps from step to step
+  clean() { this.dirt = DIRT.level.value = 0; }
 
   boxes(y, ducking, scale) {
     const b = this._boxes, x = C.ROBOT_X;

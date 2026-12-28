@@ -83,7 +83,9 @@ export default {
       { count: 120, color: 0xe0f0ff, size: 0.08, opacity: 0.6, vel: [-3, -1.2, 0], sway: 1.5, scroll: 0.8, area: { x: [-12, 44], y: [0, 6], z: [-10, -1.5] } }, // wind-blown spindrift
     ],
     impact: { colors: [0xffffff, 0xa0e0ff, 0x60c0ff], n: 40, speed: 9, gravity: -30, life: 0.7 },
-    trail: { colors: [0xffffff, 0xd0ecff] },
+    ground: { // powder and lumps of packed snow; chips of ice
+      soil: 0xe6f0fa, dry: { colors: [0xffffff, 0xdcecfa], drops: 3, clumps: 1.4, mist: 2.4 }, wet: { colors: [0xd8f0ff, 0xb8dcf4], drops: 6, clumps: 0.6, mist: 0.6 }, flood: { colors: [0xe8f8ff, 0xc0e4f8], drops: 9, clumps: 0, mist: 0.5 },
+    },
     breath: { colors: [0xffffff, 0xe0f0ff], every: 1.6 },
   },
   obstacles: { // ice chunk · icicle spike · snow-buried car · snowy owl · cracking ice plume · snowball

@@ -9,6 +9,7 @@ export const ARCHETYPES = ['small', 'tall', 'wide', 'flyer', 'hazard', 'chaser']
 export const PHASE = { top: 'number', horizon: 'number', fog: 'number', sun: 'number', sunI: 'number', hemiSky: 'number', hemiGround: 'number', hemiI: 'number', env: 'number', elev: 'number', stars: 'number', shafts: 'number', eyeLight: 'number', trail: 'number', cloud: 'number' };
 
 const OBSTACLE = { makeMesh: 'function', impact: 'string' };
+const SPRAY = { colors: 'array', drops: 'number', clumps: 'number', mist: 'number' }; // how many of each kind one step throws up
 const AMBIENT = { count: 'number', color: 'number', size: 'number', vel: 'array', area: { x: 'array', y: 'array', z: 'array' } };
 
 export const SCHEMA = {
@@ -22,7 +23,7 @@ export const SCHEMA = {
   lane: { width: 'number', bump: 'number', levels: 'array', field: 'function' }, // optional turn, see WET in ground.js
   parallax: [{ makeLayer: 'function', speedFactor: 'number', y: 'number', z: 'number', len: 'number' }, 3],
   props: [{ make: 'function', every: 'array', z: 'array' }, 0], // every: gap range along the track, z: depth range. Optional: scale range, cover (ground cover: not on Low), shade (height of the dark patch beneath, 0 = none), update(group, dt, time) for named parts
-  particles: { ambient: [AMBIENT, 0], impact: { colors: 'array', n: 'number', speed: 'number', gravity: 'number', life: 'number' }, trail: { colors: 'array' } },
+  particles: { ambient: [AMBIENT, 0], impact: { colors: 'array', n: 'number', speed: 'number', gravity: 'number', life: 'number' }, ground: { soil: 'number', dry: SPRAY, wet: SPRAY, flood: SPRAY } }, // ground: what a step throws up on dry, wet and flooded ground, and the colour of the dirt it leaves on the robot (see Spray in fx.js)
   obstacles: { small: OBSTACLE, tall: OBSTACLE, wide: OBSTACLE, flyer: OBSTACLE, hazard: OBSTACLE, chaser: OBSTACLE },
   pickup: { makePickupShell: 'function' },
   audio: { musicPreset: 'string', impactTimbre: 'string', footstepTimbre: 'string' },

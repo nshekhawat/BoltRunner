@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { CONFIG as C } from './config.js';
 import { PHASE } from './biomes/schema.js';
 import { HC, ATM } from './textures.js';
-import { PERIOD, BAND_X } from './ground.js';
+import { PERIOD, BAND_X, fordGap } from './ground.js';
 
 const COLOR_KEYS = ['top', 'horizon', 'fog', 'sun', 'hemiSky', 'hemiGround', 'cloud'], NUM_KEYS = [...Object.keys(PHASE).filter(k => !COLOR_KEYS.includes(k)), 'aurora', 'cover', 'sunAz']; // aurora and cover (cloud amount) are optional in presets (default 0)
 const toState = (p, az) => { const s = {}; for (const k of COLOR_KEYS) s[k] = new THREE.Color(p[k]); for (const k of NUM_KEYS) s[k] = p[k] ?? 0; s.sunAz = p.sunAz ?? az ?? -0.8; return s; }; // also clones a state. az: the world's own sun azimuth, for presets that do not set one
@@ -55,7 +55,7 @@ void main(){
 const skyUniforms = noise => ({ top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, sunColor: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, cloudColor: { value: new THREE.Color() }, fogTint: { value: new THREE.Color() }, fogSun: { value: new THREE.Color() }, ground: { value: new THREE.Color() }, stars: { value: 0 }, aurora: { value: 0 }, cover: { value: 0 }, disc: { value: 1 }, lower: { value: 0 }, time: { value: 0 }, noise: { value: noise }, uDesat: HC.desat });
 // One azimuth per mood (preset.sunAz, else the world's lighting.sunAz), used by the visible sun, the key light, the haze glow and the baked environment, so they always agree.
 const sunVector = (out, elev, az) => out.set(Math.cos(az) * Math.cos(elev), Math.sin(elev), -Math.sin(az) * Math.cos(elev)).normalize();
-const SHADOW_AT = new THREE.Vector3(...C.SHADOW_AT);
+const SHADOW_AT = new THREE.Vector3(...C.SHADOW_AT), _c = new THREE.Color();
 
 export class World {
   constructor(scene, shared, camera, flatSky = false) {
@@ -120,7 +120,7 @@ export class World {
     this.sun.color.copy(s.sun); this.sun.intensity = s.sunI; this.hemi.color.copy(s.hemiSky); this.hemi.groundColor.copy(s.hemiGround); this.hemi.intensity = s.hemiI;
     this.scene.environmentIntensity = s.env; this.eyeLight.intensity = s.eyeLight;
     for (const m of this.shafts) { m.material.opacity = 0.22 * s.shafts; m.visible = this.shaftsAllowed !== false && s.shafts > 0.02; } // invisible when off: five large additive quads of pure overdraw otherwise
-    this.trailBright = s.trail; { const k = Math.min(1, 0.12 + s.sunI * 0.42); (this.dustTint ??= new THREE.Color()).copy(s.sun).multiplyScalar(k); } // unlit dust still follows the light of the hour
+    this.trailBright = s.trail; (this.dustTint ??= new THREE.Color()).copy(s.hemiSky).multiplyScalar(0.55 * s.env + 0.3 * s.hemiI + 0.12).add(_c.copy(s.sun).multiplyScalar(0.16 * s.sunI)); // unlit spray gets about the light that the ground gets: half from the sun, the rest from the sky
   }
 
   placeProps() { const B = this.biome; B.still.position.x = B.cover.position.x = BAND_X - ATM.scroll.value; }
@@ -135,6 +135,8 @@ export class World {
 
   // How wet the ground is at a world position, 0 (dry) to 1 (standing water): the mask the ground shader draws.
   wetAt(x, z) { return this.biome ? this.biome.wetAt(x + ATM.scroll.value, z) : 0; }
+  wetNear(x, z) { return (this.wetAt(x, z) + this.wetAt(x + 0.22, z + 0.25) + this.wetAt(x - 0.22, z + 0.25) + this.wetAt(x + 0.22, z - 0.25) + this.wetAt(x - 0.22, z - 0.25)) / 5; } // under a whole foot: beside a wet rut it is partly wet
+  inFord(x) { return !!this.biome && fordGap(this.biome.def.ground.surface, x + ATM.scroll.value) < 0; }
 
   // score drives the day cycle; speed drives scrolling.
   update(dt, speed, score) {

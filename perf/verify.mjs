@@ -1,6 +1,6 @@
 // The checks behind the graphics work, run on the real GPU through check.mjs. Nothing here is timed, so jobs run three at a time.
 // usage: node perf/verify.mjs [smoke] [contrast] [readability] [memory] [shots=before|after] [--save]
-//   smoke        every world on every tier, played by the autopilot: no exceptions, shader errors, warnings or 404s
+//   smoke        every world on every tier, played by the autopilot: no exceptions, shader errors, warnings or 404s, and nothing a foot throws up rises above C.SPRAY_TOP
 //   contrast     bolt.contrastTest() on High and Medium: the health pickup reaches 4.5:1 in every world, mood and palette
 //   readability  bolt.readabilityTest() on every tier against perf/readability-baseline.json; --save records that file instead
 //   memory       ten world switches on every tier: renderer.info.memory must come back to the same numbers
@@ -19,7 +19,7 @@ const job = (name, query, code, done, extra = []) => queue.push(() => new Promis
 }));
 const verdict = (ok, text) => { if (!ok) failed = true; console.log(`${ok ? '✔' : '✖'} ${text}`); };
 
-if (args.includes('smoke')) for (const t of TIERS) for (const w of WORLDS) job(`smoke ${t} ${w}`, `bench=1&q=${t}&biomes=${w}&secs=8&seed=3`, 'bolt.bench.done.then(r=>({n:Object.values(r.biomes)[0].frames,programs:bolt.renderer.info.programs.length}))', (v, bad) => bad.length || verdict(v.n > 60, `smoke ${t} ${w}: ${v.n} frames, ${v.programs} programs, clean console`));
+if (args.includes('smoke')) for (const t of TIERS) for (const w of WORLDS) job(`smoke ${t} ${w}`, `bench=1&q=${t}&biomes=${w}&secs=8&seed=3`, `(async()=>{const S=bolt.spray,update=S.update;let top=0;S.update=(...a)=>{update.apply(S,a);for(let i=0;i<S.max;i++)if(S.life[i]>0&&S.kind[i]<3)top=Math.max(top,S.pos[i*3+1]+S.look[i*4]/2)};const r=await bolt.bench.done;return{n:Object.values(r.biomes)[0].frames,programs:bolt.renderer.info.programs.length,top}})()`, (v, bad) => bad.length || verdict(v.n > 60 && v.top > 0 && v.top <= 1.2, `smoke ${t} ${w}: ${v.n} frames, ${v.programs} programs, clean console, spray up to ${v.top.toFixed(2)} u (limit 1.2)`));
 if (args.includes('contrast')) for (const t of TIERS.slice(0, 2)) job(`contrast ${t}`, `q=${t}`, 'bolt.contrastTest()', v => { for (const w of WORLDS) { const R = v.results.filter(r => r.biome === w), m = R.reduce((a, b) => (b.ratio < a.ratio ? b : a)); verdict(R.every(r => r.pass), `contrast ${v.tier} ${w}: ${R.length} cases, worst ${m.ratio}:1 (${m.phase}, ${m.palette})`); } });
 const base = {};
 if (args.includes('readability')) for (const t of TIERS) job(`readability ${t}`, `q=${t}`, `bolt.readabilityTest({raw:${save}})`, v => {

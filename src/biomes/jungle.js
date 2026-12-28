@@ -110,7 +110,9 @@ export default {
       { count: 90, color: 0x90c050, size: 0.12, opacity: 0.8, vel: [-1.2, -0.9, 0], sway: 1.6, scroll: 0.6, area: { x: [-10, 40], y: [0, 12], z: [-14, -1.5] } }, // drifting leaves
     ],
     impact: { colors: [0x8fd060, 0xffc040, 0x604020], n: 40, speed: 9, gravity: -30, life: 0.7 },
-    trail: { colors: [0x8a7452, 0x6e6246] },
+    ground: { // mud: heavy clods beside the wet ruts, dust and crumbs where it has dried, clear water in the fords
+      soil: 0x4a3a2a, dry: { colors: [0xb8a488, 0x94846c], drops: 3, clumps: 1, mist: 2.2 }, wet: { colors: [0x3e3126, 0x2c241c, 0x5a4a3a], drops: 12, clumps: 6, mist: 0.3 }, flood: { colors: [0xd8e4e4, 0xffffff, 0xb8c8c0], drops: 30, clumps: 0, mist: 1.2 },
+    },
   },
   obstacles: { // mossy log · stone idol · fallen trunk · parrot flock · spore geyser · rolling boulder
     small: { impact: 'wood', makeMesh: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.cyl(0.45, 0.45, 1.1, M.log, 0, 0.45, 0, 12).rotateX(Math.PI / 2), ctx.geo.rock(M.moss, [0.34, 0.14, 0.4], 0.05, 0.86, 0, { seed: 3, detail: 2 })); return g; } },

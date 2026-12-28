@@ -13,7 +13,7 @@ import { Select, CARDS } from './select.js';
 import { Journey } from './journey.js';
 import { World } from './world.js';
 import { River } from './river.js';
-import { Particles } from './fx.js';
+import { Particles, Spray } from './fx.js';
 import { Game } from './game.js';
 import { hud } from './hud.js';
 import { AudioEngine } from './audio.js';
@@ -74,7 +74,7 @@ async function prepareBiome(id, onProgress) {
 }
 function rememberNoise(id) { const l = NOISE_LISTS[id]; if (l && JSON.stringify(store.noise[id]) !== JSON.stringify(l)) { store.noise[id] = l; save(); } }
 const fx = new Particles(scene, shared.textures.dot);
-const dust = new Particles(scene, shared.textures.puff, 120, true);
+const spray = new Spray(scene, shared.textures.spray), sole = new THREE.Vector3();
 const journey = new Journey(scene, shared);
 const bubble = new THREE.Mesh(new THREE.SphereGeometry(1.25, 24, 16), new THREE.MeshStandardMaterial({ color: 0x8fd0ff, emissive: 0x3080ff, emissiveIntensity: 0.6, transparent: true, opacity: 0.28, roughness: 0.2, depthWrite: false })); bubble.visible = false; scene.add(bubble);
 // Programs compile on first draw (and the GPU process links them asynchronously, so even renderer.compile() leaves a stall for the first
@@ -131,7 +131,7 @@ function applyTier(q) {
   bloom.enabled = q === 'high'; renderer.shadowMap.enabled = q !== 'low'; emissiveBoost(q !== 'high');
   river?.setTier(q); world.setShadows(q); if (!WEBGPU && world.sun.shadow.map) { world.sun.shadow.map.dispose(); world.sun.shadow.map = null; }
   scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
-  fx.budget = dust.budget = q === 'low' ? 0.4 : 1; setDetail(); world.shaftsAllowed = q !== 'low'; if (world.cur) world.applyState();
+  fx.budget = spray.budget = q === 'low' ? 0.4 : 1; setDetail(); world.shaftsAllowed = q !== 'low'; if (world.cur) world.applyState();
   basePixelRatio = Math.min(devicePixelRatio, q === 'low' ? 1 : matchMedia('(pointer: coarse)').matches ? C.MOBILE_PIXEL_RATIO : C.MAX_PIXEL_RATIO); applyScale(qc.scale);
   if (biome) warmUp(); // programs differ per tier (shadows, screen vs render target): re-warm so the first frames of a run compile nothing
   shared.groundSize = groundSize(q); const B = biome, key = B && groundKey(B.def.id, shared.groundSize); // moved up from Low: sharper ground as soon as the Worker has it. Moving down keeps what is there
@@ -168,15 +168,23 @@ function updateCamera(dt) {
 
 // ---- Effects hooks ----------------------------------------------------------------
 const CONFETTI = [0xff5c8a, 0x40e8ff, 0xffe27a, 0x7dff7a, 0xc07dff], SYNC_COLORS = [0x40e8ff, 0xff7ad0, 0xffd23f], SPARK_COLORS = [0xffd040, 0xffffff], ROCKET_COLORS = [0xff9a3a, 0xffe27a, 0xffffff];
+// A foot meets the ground: it throws up whatever lies there, and some of that sticks to the robot.
+function tread(x, z, force, more, wet = world.wetNear(x, z)) {
+  const G = biome.def.particles.ground, R = game.robot, ford = world.inFord(x), S = spray.hit(G, ford ? 1 : wet, x, 0.05, z, force, more, -1);
+  if (ford) R.soil(-C.DIRT_RINSE * more); else R.soil((S[0] * C.DIRT_DRY + S[1] * C.DIRT_WET) * more, G.soil);
+}
+function rolling(dt) { // boulder, trolley, tumbleweed and snowball fling it out behind them
+  const A = game.obstacles.active; for (let i = 0; i < A.length; i++) { const o = A[i], u = o.userData; if (!u.def.speedMult || !o.visible) continue; u.flung = (u.flung ?? 0) + dt * C.SPRAY_ROLL; for (; u.flung >= 1; u.flung--) spray.hit(biome.def.particles.ground, world.wetAt(o.position.x, 0), o.position.x + 0.2, 0.05, 0.1, 0.9, 1, 1); }
+}
 game.on('hit', o => { const P = biome.def.particles.impact; trauma = Math.min(1, trauma + C.TRAUMA_HIT); hitstop = C.HITSTOP_MS / 1000; fx.emit(0.2, 1.1, 0.3, P.n, P.colors, P.speed, P.gravity, P.life); audio.shieldLost(); audio.impact(biome.def.obstacles[o.userData.def.arch].impact); })
     .on('milestone', () => { fx.emit(0, 1.5, 0.2, 60, CONFETTI, 7, -12, 1.4); audio.milestone(); })
     .on('pickup', () => { fx.emit(0, 1.4, 0.3, 30, [0xffffff, 0x40e8ff], 5, -6, 0.9); audio.pickup(); })
-    .on('land', () => { trauma = Math.min(1, trauma + C.TRAUMA_LAND); dust.emit(0, 0.12, 0.2, 14, biome.def.particles.trail.colors, 3.2, 0.5, 0.9, 0.3); audio.land(biome.def.audio.footstepTimbre); })
+    .on('land', () => { trauma = Math.min(1, trauma + C.TRAUMA_LAND); const [force, more] = C.SPRAY_LAND, wet = Math.max(world.wetNear(-0.1, -0.2), world.wetNear(-0.1, 0.2)); tread(-0.1, -0.2, force, more, wet); tread(-0.1, 0.2, force, more, wet); audio.land(biome.def.audio.footstepTimbre); })
     .on('nearMiss', () => { audio.whoosh(); hud.message('close!', 0.5, false, true); })
     .on('speedTier', () => { anticip = C.ANTICIPATION_LEAD; audio.sweep(C.ANTICIPATION_LEAD); })
     .on('erupt', () => { const v = game.obstacles.active.find(o => o.userData.def.telegraph && o.userData.phase === 2); if (v) fx.emit(v.position.x, 0.5, 0, 30, [0xffffff, 0xe0f0ff], 4, 3, 1.2, 0.3); audio.erupt(); })
     .on('tutorial', () => audio.pickup())
-    .on('jump', () => audio.jump()).on('step', s => { audio.step(s, biome.def.audio.footstepTimbre); if (game.player.grounded) dust.emit(-0.25, 0.08, 0.2, 2, biome.def.particles.trail.colors, 1.3, 0.6, 0.7, 0.3); }).on('hiss', () => audio.hiss())
+    .on('jump', () => audio.jump()).on('step', s => { audio.step(s, biome.def.audio.footstepTimbre); if (game.player.grounded && game.state !== 'MENU') { game.robot.planted(sole); tread(Math.min(sole.x, 0.1), sole.z, 1, 1); } }).on('hiss', () => audio.hiss())
     .on('countdown', i => audio.countdown(i)).on('click', () => audio.uiClick()).on('newbest', () => audio.newBest())
     .on('state', s => { if (s === 'PLAYING') audio.startMusic(); else if (s === 'CRASHED' || s === 'MENU') audio.stopMusic(); console.log('state', s); })
     .on('crashed', s => console.log('crashed', JSON.stringify(s)));
@@ -231,7 +239,7 @@ function applyMood() {
   bakeMood(i); world.setPhase(i); game.needBg = true;
 }
 function bakeMood(i) { const env = world.bakeEnvironment(pmrem, biome.def, i); if (env) { world.envRT?.dispose(); world.envRT = env; scene.environment = env.texture; } }
-game.on('state', s => { if (s === 'COUNTDOWN' || s === 'MENU') applyMood(); }).on('lap', n => { world.setPhase((world.phaseIndex() + n) % 4); fx.emit(0, 1.6, 0, 50, CONFETTI, 6, -10, 1.3); audio.milestone(); })
+game.on('state', s => { if (s === 'COUNTDOWN' || s === 'MENU') { applyMood(); game.robot.clean(); } }).on('lap', n => { world.setPhase((world.phaseIndex() + n) % 4); fx.emit(0, 1.6, 0, 50, CONFETTI, 6, -10, 1.3); audio.milestone(); })
     .on('note', o => audio.echoNote(o.slot, o.voice)).on('sync', n => { audio.sync(n); fx.emit(0, 0.6, 0.4, 14 + n * 8, SYNC_COLORS, 5, -4, 0.7); })
     .on('spark', n => { audio.spark(n); fx.emit(0.2, game.sparks.gotY, 0.2, 5, SPARK_COLORS, 3, -4, 0.4); }).on('mission', () => audio.newBest());
 const select = new Select({
@@ -357,7 +365,7 @@ renderer.setAnimationLoop(now => {
     const alpha = acc / TICK;
     game.frame(adv, alpha); journey.render(alpha, adv);
     world.update(adv, game.speed, game.score); game.robot.trailBright = world.trailBright;
-    fx.update(adv > 0 ? adv : dt, game.speed); dust.tint = world.dustTint; dust.update(adv, game.speed); updateCamera(dt);
+    fx.update(adv > 0 ? adv : dt, game.speed); spray.tint = world.dustTint; rolling(adv); spray.update(adv, game.speed); game.robot.settle(adv); updateCamera(dt);
     const br = biome.def.particles.breath; if (br && game.state === 'PLAYING') { breathT += dt; if (breathT > br.every) { breathT = 0; fx.emit(0.4, game.renderY + 1.55, 0.3, 5, br.colors, 0.8, 0.6, 0.9, 0.3); } }
     moodT += raw; if (moodT > 0.1) { moodT = 0; audio.setMood(Math.min(1, Math.max(0, (game.speed - C.SPEED_START) / (C.SPEED_CAP.normal - C.SPEED_START))), world.cur.stars); } // AudioParam automation ten times a second, not per frame
   }
@@ -369,9 +377,9 @@ renderer.setAnimationLoop(now => {
   // Pickup contrast plate: read the real background once per pickup (when its beam telegraphs, 2 s ahead) and once after a biome change — a readback is a pipeline flush, so never on a timer.
   if (!WEBGPU) { if (!paused && (game.needBg || bgOnce)) { game.needBg = false; bgOnce = false; game.obstacles.measureBackground(renderer, camera); } game.obstacles.pollBackground(renderer); }
   cpuMs = performance.now() - cpu0;
-  const pc = perf.counters; pc.ticks = ticks; pc.obstacles = game.obstacles.active.length; pc.particles = fx.live + dust.live; pc.pooled = game.obstacles.pooledCount; pc.tier = quality; perf.end();
+  const pc = perf.counters; pc.ticks = ticks; pc.obstacles = game.obstacles.active.length; pc.particles = fx.live + spray.live; pc.pooled = game.obstacles.pooledCount; pc.tier = quality; perf.end();
 });
-window.bolt = { game, world, river, post, renderer, scene, camera, journey, perf, shared, qc, setQuality, switchBiome, get biome() { return biome; }, quality: () => quality, draw, applyFov, jumpMood: i => { bakeMood(i); world.jumpToPhase(i); }, contrastTest: o => contrastTest(window.bolt, o), readabilityTest: o => readabilityTest(window.bolt, o) }; // debug handle
+window.bolt = { game, world, river, spray, post, renderer, scene, camera, journey, perf, shared, qc, setQuality, switchBiome, get biome() { return biome; }, quality: () => quality, draw, applyFov, jumpMood: i => { bakeMood(i); world.jumpToPhase(i); }, contrastTest: o => contrastTest(window.bolt, o), readabilityTest: o => readabilityTest(window.bolt, o) }; // debug handle
 // ---- Benchmark mode: no gesture needed, scripted input, JSON report on bolt.bench.done ----
 let bench = null;
 if (BENCH) { audio.muted = true; game.ready = true; loading.classList.add('done'); game.setState('MENU'); removeEventListener('keydown', firstGesture, true); removeEventListener('pointerdown', firstGesture, true); bench = window.bolt.bench = new Bench(window.bolt, params); bench.start(); }

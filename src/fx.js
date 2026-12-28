@@ -1,5 +1,6 @@
 // One pooled point-sprite particle system for sparks, confetti and steam. Zero allocation per frame.
 import * as THREE from 'three';
+import { cosmetic } from './seed.js';
 
 export class Particles {
   constructor(scene, dotTexture, max = 400, soft = false) { // soft: alpha-blended, unlit dust and snow puffs instead of glowing sparks
@@ -17,11 +18,11 @@ export class Particles {
     n = Math.round(n * this.budget);
     for (let k = 0; k < n; k++) {
       const i = this.head; this.head = (this.head + 1) % this.max;
-      const th = Math.random() * Math.PI * 2, ph = (Math.random() - 0.5) * Math.PI * spread, sp = speed * (0.4 + Math.random() * 0.6);
+      const th = cosmetic() * Math.PI * 2, ph = (cosmetic() - 0.5) * Math.PI * spread, sp = speed * (0.4 + cosmetic() * 0.6);
       this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
       this.vel[i * 3] = Math.cos(th) * Math.cos(ph) * sp; this.vel[i * 3 + 1] = Math.abs(Math.sin(ph)) * sp + speed * 0.3; this.vel[i * 3 + 2] = Math.sin(th) * Math.cos(ph) * sp;
-      this._c.setHex(colors[(Math.random() * colors.length) | 0]); { const k = i * this.cs, T = this.tint; this.col[k] = this._c.r * (T?.r ?? 1); this.col[k + 1] = this._c.g * (T?.g ?? 1); this.col[k + 2] = this._c.b * (T?.b ?? 1); }
-      this.life[i] = life * (0.6 + Math.random() * 0.4); this.grav[i] = gravity;
+      this._c.setHex(colors[(cosmetic() * colors.length) | 0]); { const k = i * this.cs, T = this.tint; this.col[k] = this._c.r * (T?.r ?? 1); this.col[k + 1] = this._c.g * (T?.g ?? 1); this.col[k + 2] = this._c.b * (T?.b ?? 1); }
+      this.life[i] = life * (0.6 + cosmetic() * 0.4); this.grav[i] = gravity;
     }
   }
   update(dt, scroll) {

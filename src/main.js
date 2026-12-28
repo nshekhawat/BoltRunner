@@ -1,4 +1,4 @@
-import { BENCH } from './seed.js'; // must come first: seeds Math.random in benchmark mode
+import { BENCH, cosmetic } from './seed.js'; // must come first: seeds Math.random in benchmark mode
 import * as THREE from 'three';
 import { Perf } from './perf.js';
 import { Bench } from './bench.js';
@@ -19,7 +19,7 @@ import { Game } from './game.js';
 import { hud } from './hud.js';
 import { AudioEngine } from './audio.js';
 import { store, save } from './store.js';
-import { contrastTest } from './debug.js';
+import { contrastTest, readabilityTest } from './debug.js';
 import { Settings, MOODS } from './settings.js';
 import { dayKey, dailyPlan } from './daily.js';
 import { HC } from './textures.js';
@@ -79,7 +79,7 @@ const bubble = new THREE.Mesh(new THREE.SphereGeometry(1.25, 24, 16), new THREE.
 // real frame). Draw everything hidden once into a 4×4 target: every pooled obstacle, pickup, orb, bubble, ghost and the gateway.
 const warmTarget = new THREE.WebGLRenderTarget(4, 4); const warmList = [];
 function warmUp(extra = null) {
-  warmList.length = 0; for (const list of Object.values(game.obstacles.pools)) for (const g of list) warmList.push(g); warmList.push(...game.obstacles.pickups, game.obstacles.power, bubble, game.ghost.group, journey.gate, game.sparks.mesh, game.crew.root, game.crew.marks, ...game.crew.meshes);
+  warmList.length = 0; for (const list of Object.values(game.obstacles.pools)) for (const g of list) warmList.push(g); warmList.push(...game.obstacles.pickups, game.obstacles.power, bubble, game.ghost.group, journey.gate, game.sparks.mesh, game.crew.root, game.crew.marks, ...game.crew.meshes, ...world.shafts);
   const tmp = extra ? new THREE.Group() : null; if (tmp) { for (const g of extra) { warmList.push(g); tmp.add(g); } scene.add(tmp); }
   const vis = warmList.map(g => g.visible); for (const g of warmList) { g.visible = true; g.traverse(o => { o.userData.fc = o.frustumCulled; o.frustumCulled = false; }); }
   const t0 = performance.now();
@@ -105,7 +105,7 @@ function guessTier() {
 }
 async function probeFps(tier) {
   setQuality(tier, false); let frames = 0; const t0 = performance.now();
-  while (performance.now() - t0 < 1000) { await new Promise(r => requestAnimationFrame(r)); if (usesComposer()) composer.render(); else renderer.render(scene, camera); frames++; }
+  while (performance.now() - t0 < 1000) { await new Promise(r => requestAnimationFrame(r)); draw(); frames++; }
   return frames * 1000 / (performance.now() - t0);
 }
 
@@ -118,6 +118,7 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0.55, 1.15); //
 const output = new OutputPass();
 composer.addPass(renderPass); composer.addPass(bloom); composer.addPass(output); // vignette: a CSS radial gradient over the canvas (#vignette), composited by the browser — no full-screen pass
 const usesComposer = () => quality === 'high' && !WEBGPU; // only bloom needs the render-target chain; Medium and Low draw straight to the canvas with browser MSAA
+function draw() { if (usesComposer()) composer.render(); else renderer.render(scene, camera); } // the one way a frame reaches the canvas: the loop, the FPS probe, photo mode and the tests
 switchBiome(params.get('biome') in BIOMES ? params.get('biome') : 'desert');
 // Emissives read without bloom: when the bloom pass is off, every emissive material glows a little harder so neon still pops.
 // Scenery only: the pickup's brightness is part of its measured contrast guarantee, so obstacle-kind materials are left alone.
@@ -161,7 +162,7 @@ function updateCamera(dt) {
   camPos.lerp(camTarget, k); camLook.lerp(lookTarget, k);
   trauma = Math.max(0, trauma - C.TRAUMA_DECAY * dt);
   const sh = reduceMotion ? 0 : trauma * trauma * C.SHAKE_MAX;
-  camera.position.set(camPos.x + (Math.random() - 0.5) * sh, camPos.y + (Math.random() - 0.5) * sh, camPos.z);
+  camera.position.set(camPos.x + (cosmetic() - 0.5) * sh, camPos.y + (cosmetic() - 0.5) * sh, camPos.z);
   camera.lookAt(camLook);
   anticip = Math.max(0, anticip - dt); const pull = reduceMotion || anticip <= 0 ? 0 : C.FOV_PULLBACK * Math.sin(Math.min(1, anticip / C.ANTICIPATION_LEAD) * Math.PI); // narrows then releases as the tier is crossed
   applyFov(C.FOV_BASE + C.FOV_PUSH * norm - pull);
@@ -222,8 +223,9 @@ const worldFor = (id, browsing) => id in BIOMES ? id : id === 'journey' ? BIOME_
 // Mood = time of day. The player's choice, except that a Daily Run brings its own and Echo Run moves on with every lap.
 function applyMood() {
   const want = game.kind === 'daily' ? game.plan.mood : settings.s.mood; world.startPhaseOverride = want === 'auto' ? undefined : want; const i = world.phaseIndex(); if (i === world.phase) return;
-  const env = world.bakeEnvironment(pmrem, biome.def); if (env) { world.envRT?.dispose(); world.envRT = env; scene.environment = env.texture; } world.setPhase(i); game.needBg = true;
+  bakeMood(i); world.setPhase(i); game.needBg = true;
 }
+function bakeMood(i) { const env = world.bakeEnvironment(pmrem, biome.def, i); if (env) { world.envRT?.dispose(); world.envRT = env; scene.environment = env.texture; } }
 game.on('state', s => { if (s === 'COUNTDOWN' || s === 'MENU') applyMood(); }).on('lap', n => { world.setPhase((world.phaseIndex() + n) % 4); fx.emit(0, 1.6, 0, 50, CONFETTI, 6, -10, 1.3); audio.milestone(); })
     .on('note', o => audio.echoNote(o.slot, o.voice)).on('sync', n => { audio.sync(n); fx.emit(0, 0.6, 0.4, 14 + n * 8, SYNC_COLORS, 5, -4, 0.7); })
     .on('spark', n => { audio.spark(n); fx.emit(0.2, game.sparks.gotY, 0.2, 5, SPARK_COLORS, 3, -4, 0.4); }).on('mission', () => audio.newBest());
@@ -318,7 +320,7 @@ let photo = false, photoA = 0.6, photoH = 2.4; const photoBar = document.getElem
 function setPhoto(v) { photo = v; document.body.classList.toggle('photo', v); photoBar.hidden = !v; if (v) { hud.pause(false); } else if (game.state === 'PAUSED') hud.pause(true); }
 document.getElementById('photobtn').onclick = e => { e.stopPropagation(); setPhoto(true); audio.uiClick(); };
 document.getElementById('photoback').onclick = e => { e.stopPropagation(); setPhoto(false); audio.uiClick(); };
-document.getElementById('photosave').onclick = e => { e.stopPropagation(); if (usesComposer()) composer.render(); else renderer.render(scene, camera); canvas.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `bolt-runner-${Date.now()}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }); audio.milestone(); };
+document.getElementById('photosave').onclick = e => { e.stopPropagation(); draw(); canvas.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `bolt-runner-${Date.now()}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }); audio.milestone(); };
 addEventListener('pointermove', e => { if (photo && e.buttons) { photoA += e.movementX * 0.01; photoH = THREE.MathUtils.clamp(photoH - e.movementY * 0.02, 0.6, 6); } });
 game.on('state', () => { if (photo) setPhoto(false); });
 // Shield Bubble + power-up feedback
@@ -346,7 +348,7 @@ renderer.setAnimationLoop(now => {
   if (!paused) {
     let adv = Math.min(raw, C.MAX_ACCUM) * game.timeScale; if (hitstop > 0) { hitstop -= raw; adv = 0; } // hit-stop: the world freezes for HITSTOP_MS, the camera, particles and audio do not
     acc = Math.min(acc + adv, C.MAX_ACCUM);
-    while (acc >= TICK) { acc -= TICK; ticks++; if (bench) bench.tick(TICK); game.tick(TICK); if (game.state === 'PLAYING') journey.tick(TICK, game.score, game.speed, journeyHooks); }
+    while (acc >= TICK) { acc -= TICK; ticks++; if (bench) { bench.tick(TICK); if (bench.frozen) { acc = 0; break; } } game.tick(TICK); if (game.state === 'PLAYING') journey.tick(TICK, game.score, game.speed, journeyHooks); }
     const alpha = acc / TICK;
     game.frame(adv, alpha); journey.render(alpha, adv);
     world.update(adv, game.speed, game.score); game.robot.trailBright = world.trailBright;
@@ -358,13 +360,13 @@ renderer.setAnimationLoop(now => {
   bubble.visible = game.bubble; if (bubble.visible) { bubble.position.set(0, game.renderY + 0.95, 0); bubble.rotation.y += dt; }
   if (game.rocket && !paused) fx.emit(-0.5, game.renderY + 0.3, 0.2, 3, ROCKET_COLORS, 4, 2, 0.4, 0.3);
   if (world.phaseName === 'night' && game.state === 'PLAYING') game.sawNight = true;
-  if (usesComposer()) composer.render(); else renderer.render(scene, camera); perf.flash(now);
+  draw(); perf.flash(now);
   // Pickup contrast plate: read the real background once per pickup (when its beam telegraphs, 2 s ahead) and once after a biome change — a readback is a pipeline flush, so never on a timer.
   if (!WEBGPU) { if (!paused && (game.needBg || bgOnce)) { game.needBg = false; bgOnce = false; game.obstacles.measureBackground(renderer, camera); } game.obstacles.pollBackground(renderer); }
   cpuMs = performance.now() - cpu0;
   const pc = perf.counters; pc.ticks = ticks; pc.obstacles = game.obstacles.active.length; pc.particles = fx.live + dust.live; pc.pooled = game.obstacles.pooledCount; pc.tier = quality; perf.end();
 });
-window.bolt = { game, world, renderer, scene, camera, journey, perf, shared, qc, setQuality, switchBiome, get biome() { return biome; }, quality: () => quality, contrastTest: o => contrastTest(window.bolt, o) }; // debug handle
+window.bolt = { game, world, renderer, scene, camera, journey, perf, shared, qc, setQuality, switchBiome, get biome() { return biome; }, quality: () => quality, draw, applyFov, jumpMood: i => { bakeMood(i); world.jumpToPhase(i); }, contrastTest: o => contrastTest(window.bolt, o), readabilityTest: o => readabilityTest(window.bolt, o) }; // debug handle
 // ---- Benchmark mode: no gesture needed, scripted input, JSON report on bolt.bench.done ----
 let bench = null;
 if (BENCH) { audio.muted = true; game.ready = true; loading.classList.add('done'); game.setState('MENU'); removeEventListener('keydown', firstGesture, true); removeEventListener('pointerdown', firstGesture, true); bench = window.bolt.bench = new Bench(window.bolt, params); bench.start(); }

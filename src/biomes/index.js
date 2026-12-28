@@ -4,6 +4,7 @@ import { CONFIG as C } from '../config.js';
 import { canvasTexture, makeNoiseTexture, heightToNormal, fbm, smooth, clamp255, mix, injectHC, cardTexture } from '../textures.js';
 import { mergeStatic, doubleAlongX } from '../merge.js';
 import { beginRecording, endRecording } from '../noise.js';
+import { mulberry32, hashDay } from '../daily.js';
 export const NOISE_LISTS = {}; // biome id → noise field keys it requested (learned on first build; main.js persists and prefetches them)
 import * as geo from './geo.js';
 export { BIOMES, BIOME_IDS } from './registry.js';
@@ -34,9 +35,9 @@ function makeCtx(shared, inst) {
 }
 
 // Ambient particle field from an AMBIENT spec: points drifting with `vel`, wrapping inside `area` (behind or beside the lane, never in front).
-function makeAmbient(spec, shared) {
+function makeAmbient(spec, shared, R) {
   const n = spec.count, pos = new Float32Array(n * 3), seed = new Float32Array(n), ax = spec.area.x, ay = spec.area.y, az = spec.area.z;
-  for (let i = 0; i < n; i++) { pos[i * 3] = ax[0] + Math.random() * (ax[1] - ax[0]); pos[i * 3 + 1] = ay[0] + Math.random() * (ay[1] - ay[0]); pos[i * 3 + 2] = az[0] + Math.random() * (az[1] - az[0]); seed[i] = Math.random() * 6.28; }
+  for (let i = 0; i < n; i++) { pos[i * 3] = ax[0] + R() * (ax[1] - ax[0]); pos[i * 3 + 1] = ay[0] + R() * (ay[1] - ay[0]); pos[i * 3 + 2] = az[0] + R() * (az[1] - az[0]); seed[i] = R() * 6.28; }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const mat = new THREE.PointsMaterial({ map: shared.textures[spec.texture ?? 'dot'], size: spec.size, transparent: true, opacity: spec.opacity ?? 0.6, depthWrite: false, color: spec.color, blending: spec.additive ? THREE.AdditiveBlending : THREE.NormalBlending, sizeAttenuation: true });
   const pts = new THREE.Points(geo, mat); pts.frustumCulled = false;
@@ -46,7 +47,7 @@ function makeAmbient(spec, shared) {
 // Build a biome instance. A generator: each `yield` is a safe point to give the frame back (Journey builds on idle time).
 export function* buildBiome(def, shared) {
   const inst = { def, textures: new Set(), root: new THREE.Group(), M: null, layers: [], props: [], ambient: [] };
-  const ctx = inst.ctx = makeCtx(shared, inst); beginRecording();
+  const ctx = inst.ctx = makeCtx(shared, inst), R = mulberry32(hashDay(def.id)); beginRecording(); // R: one fixed layout per world, so what is checked in a screenshot is what everybody plays
   inst.M = yield* def.makeMaterials(ctx);
   // Ground plane + lane strip (one texture per step: each is a few ms once the noise fields are prefetched)
   const gmap = def.ground.makeTexture(ctx); yield; const gnorm = def.ground.makeNormal(ctx); yield; 
@@ -67,16 +68,16 @@ export function* buildBiome(def, shared) {
     inst.layers.push({ a, par: L.speedFactor, len: L.len, def: L }); yield;
   }
   // Decor props: each prop type is one scrolling band (static parts merged into one mesh per material, named parts kept per item for the
-  // update hooks), doubled along x like a parallax layer. Spacing, depth and scale are randomised once at build time.
+  // update hooks), doubled along x like a parallax layer. Spacing, depth and scale come from the world's own seed.
   for (const P of def.props) {
     const band = new THREE.Group(), items = []; let x = 0;
-    for (let i = 0; i < P.count; i++) { const g = P.make(ctx, inst.M, i); g.position.set(x, 0, P.z[0] + Math.random() * (P.z[1] - P.z[0])); if (P.scale) g.scale.setScalar(P.scale[0] + Math.random() * (P.scale[1] - P.scale[0])); band.add(g); items.push(g); if (i % 6 === 5) yield; x += P.every[0] + Math.random() * (P.every[1] - P.every[0]); }
+    for (let i = 0; i < P.count; i++) { const g = P.make(ctx, inst.M, i); g.position.set(x, 0, P.z[0] + R() * (P.z[1] - P.z[0])); if (P.scale) g.scale.setScalar(P.scale[0] + R() * (P.scale[1] - P.scale[0])); band.add(g); items.push(g); if (i % 6 === 5) yield; x += P.every[0] + R() * (P.every[1] - P.every[0]); }
     const len = Math.max(x, 90); mergeStatic(band); doubleAlongX(band, len); if (P.update) for (const c of band.children) if (c.isGroup && !items.includes(c)) items.push(c); // the wrapped copies animate too
     band.position.x = -20; inst.root.add(band); // ≥ 90 u so a period never repeats inside the view
     inst.props.push({ def: P, items, band, len }); yield;
   }
   yield;
-  for (const A of def.particles.ambient) { const a = makeAmbient(A, shared); inst.ambient.push(a); inst.root.add(a.pts); }
+  for (const A of def.particles.ambient) { const a = makeAmbient(A, shared, R); inst.ambient.push(a); inst.root.add(a.pts); }
   inst.root.traverse(o => { if (o.material) for (const m of [].concat(o.material)) injectHC(m, 'scenery'); }); // High-Contrast Mode hook (scenery fades)
   NOISE_LISTS[def.id] = endRecording(); return inst;
 }

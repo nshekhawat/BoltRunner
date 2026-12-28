@@ -5,6 +5,7 @@ import { CONFIG as C } from './config.js';
 import { DUCK_HEIGHT } from './spawn.js';
 import { PAINTS, TRAILS } from './cosmetics.js';
 import { mergeStatic } from './merge.js';
+import { cosmetic } from './seed.js';
 
 const rbox = (w, h, d, mat, x = 0, y = 0, z = 0, r = 0.06) => { const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, r), mat); m.position.set(x, y, z); return m; };
 const sphere = (r, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 14), mat); m.position.set(x, y, z); return m; };
@@ -145,7 +146,7 @@ export class Robot {
     this.ball.position.z = Math.sin(-this.antenna.rotation.x) * 0.1;
     if (this.topper) { if (this.topper.userData.spin) this.topper.rotation.y += dt * (6 + s.speed * 0.8); if (this.topper.userData.flame) this.topper.scale.y = 0.8 + 0.4 * Math.abs(Math.sin(this.time * 23)); }
     // Blink (also while running: robots blink too)
-    this.blink -= dt; if (this.blink <= 0) { this.blinkT = 0.14; this.blink = 2.5 + Math.random() * 3; }
+    this.blink -= dt; if (this.blink <= 0) { this.blinkT = 0.14; this.blink = 2.5 + cosmetic() * 3; }
     this.blinkT = Math.max(0, this.blinkT - dt); const eyeS = this.blinkT > 0 ? 0.15 : 1; this.eyes[0].scale.z = eyeS; this.eyes[1].scale.z = eyeS;
     // Hit flash: red-orange emissive strobe
     const flashing = s.hitFlash > 0 && Math.floor(s.hitFlash * 24) % 2 === 0;

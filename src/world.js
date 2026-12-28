@@ -83,8 +83,8 @@ export class World {
   // Image-based light baked from this world's own sky (no sun disc: the directional light already supplies it) over its own ground colour.
   // def.envGlow adds coloured panels (neon) so metal and wet surfaces pick them up. Small cube, a few ms, only on a world change.
   // Journey calls it ahead of time, on idle, and hands the result to setBiome so the swap frame only assigns a texture.
-  bakeEnvironment(pmrem, def) {
-    if (this.flatSky || !pmrem) return null; const s = toState(def.dayNight[this.phaseIndex(def)]);
+  bakeEnvironment(pmrem, def, phase = this.phaseIndex(def)) {
+    if (this.flatSky || !pmrem) return null; const s = toState(def.dayNight[phase]);
     if (!this.envScene) { this.envU = skyUniforms(this.T.noise); this.envScene = new THREE.Scene(); this.envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.ShaderMaterial({ uniforms: this.envU, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false })));
       const panel = new THREE.BoxGeometry(9, 5, 0.5); this.envPanels = Array.from({ length: 6 }, (_, i) => { const m = new THREE.Mesh(panel, new THREE.MeshBasicMaterial()), a = i * 1.047 + 0.3; m.position.set(Math.cos(a) * 24, 4 + (i % 2) * 5, Math.sin(a) * 24); m.lookAt(0, 0, 0); this.envScene.add(m); return m; }); }
     const u = this.envU; this.fillSky(u, s, def); u.disc.value = 0; u.lower.value = 1; u.uDesat = HC.zero; u.ground.value.setHex(def.palette.ground).multiply(s.sun).multiplyScalar(0.12 + 0.16 * s.sunI);

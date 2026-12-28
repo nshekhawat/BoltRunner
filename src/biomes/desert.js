@@ -13,7 +13,7 @@ function cactus(ctx, M, w, h, arms) {
 export default {
   id: 'desert', displayName: 'Sunset Canyon', tagline: 'Dust, mesas and a big orange sun',
   palette: { sky: 0x8fbde8, fog: 0xd2c0a4, ground: 0xd8a878, accent: 0xff8a3d, rim: 0x1a1020, obstacleTints: [0xffffff, 0xf0d8c8, 0xd8c0b0] },
-  lighting: { keyColor: 0xfff0d0, keyIntensity: 2.0, hemiSky: 0xbfdfff, hemiGround: 0xc9915a, fogDensity: 0.0085, exposure: 1.0, bloomThreshold: 1.3, sunAz: 0.12 },
+  lighting: { keyColor: 0xfff0d0, keyIntensity: 2.0, hemiSky: 0xbfdfff, hemiGround: 0xc9915a, fogDensity: 0.0085, exposure: 1.0, bloomThreshold: 2.1, sunAz: 0.12 },
   startPhase: 2,
   dayNight: [ // dawn, noon, dusk, night
     { ...PH, top: 0x4a74b8, horizon: 0xf2b27c, fog: 0xe0a676, sun: 0xffb469, sunI: 8.4, hemiSky: 0xb0b8ff, hemiGround: 0xa07050, elev: 0.2, stars: 0, eyeLight: 1,  trail: 1.0, cloud: 0xffd0b8 },

@@ -1,17 +1,18 @@
 // Headless smoke test via Chrome DevTools Protocol. No deps (Node ≥22 has fetch + WebSocket).
 // usage: node check.mjs [seconds] [query] [--shot=out.png|out.jpg] [--keys=Space,ArrowDown] [--js="run after keys"] [--eval="js, result printed, promises awaited"] [--size=W,H] [--mobile] [--touch] [--gpu] [--uncapped] [--heap] [--cpuprofile] [--webgpu] [--url=https://host] [--timeout=seconds]
 import { spawn, execSync } from 'node:child_process';
+import { createServer } from 'node:net';
 import { writeFileSync, readFileSync, existsSync } from 'node:fs';
 const args = process.argv.slice(2);
 const secs = +(args.find(a => /^\d+$/.test(a)) ?? 6);
 const query = args.find(a => !a.startsWith('--') && !/^\d+$/.test(a)) ?? '';
 const opt = k => args.find(a => a.startsWith(`--${k}=`))?.slice(k.length + 3);
-// Ports are per run: a random HTTP port and Chrome's own choice of DevTools port (read from the profile's DevToolsActivePort file),
+// Ports are per run: any free HTTP port and Chrome's own choice of DevTools port (read from the profile's DevToolsActivePort file),
 // so two runs never collide and a stray Chrome from a killed run can never be picked up by mistake.
 // --url: smoke-test a deployed site instead of this working copy (no local server is started).
 const lines = [];
 const BASE = opt('url')?.replace(/\/$/, '');
-const PORT = 8800 + (process.pid % 190);
+const PORT = await new Promise(r => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => r(port)); }); });
 const srv = BASE ? null : spawn('python3', ['-m', 'http.server', String(PORT)], { stdio: 'ignore' });
 const PROFILE = `/tmp/boltchrome-${process.pid}`; execSync(`rm -rf ${PROFILE}`);
 const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [

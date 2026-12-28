@@ -55,6 +55,7 @@ export const CONFIG = {
   CAMERA_LOOK: [7.5, 1.4, 0],     // u, look-at target ahead of the robot so upcoming obstacles are visible early.
   MIN_ASPECT_FOV: 1.5,            // Below this aspect ratio (portrait), widen the vertical FOV to keep the same horizontal view.
   FOV_BASE: 50, FOV_PUSH: 10,     // deg; FOV rises by FOV_PUSH at speed cap.
+  FOV_ROCKET: 3,                  // deg on top of that during Rocket Boost. Reduce Motion holds the view at FOV_BASE.
   CAMERA_SPRING: 6,               // Higher = stiffer follow.
   // ---- Game feel ("juice"): every player action gets a simultaneous visual, audio and motion response, all specified here ----
   HITSTOP_MS: 70,              // ms the simulation freezes on an obstacle impact (audio keeps playing). Weight.
@@ -111,7 +112,10 @@ export const CONFIG = {
   SHAFTS: { high: 0.85, medium: 0.4 }, SHAFT_LENGTH: 30, // strength and length (u) of the sunbeams between trees. High adds them before the tone curve, which takes half of them away
   LAMP: 0.4,                         // strength of the cone of light in front of the robot's chest
 
-  KEEP_SHARP: { side: 1.3, ground: 0.05, top: 4.6, robot: 1.6 }, // u. High: what is this close to the middle of the track, off the ground and not above the highest spark is an obstacle, a pickup or a spark; the robot may be higher, this close to x = 0. The last pass keeps all of it crisp and clear
+  // ---- The last pass (High) ------------------------------------------------------
+  SHUTTER: 1 / 120, BLUR_TAPS: 8, BLUR_CAP: 0.025, // motion blur: s the shutter is open, whatever the frame rate; samples per pixel (the last thing to cut when High is over budget); longest streak, as a share of the screen's width
+  GRAIN: 0.024,                      // film grain, darkest to brightest, as a share of white
+  KEEP_SHARP: { side: 1.3, ground: 0.05, top: 4.6, robot: 1.6, ghost: 2.1, echo: 4.4 }, // u. High: what is this close to the middle of the track, off the ground and not above the highest spark is an obstacle, a pickup or a spark; the robot may be higher, this close to x = 0. Its ghost and the echoes run beside it, up to this far behind the track. The last pass keeps all of it crisp and clear
 
   // ---- River -----------------------------------------------------------------
   RIVER_SCALE: { high: 0.5, medium: 0.25 }, // size of the reflection against the picture. The first thing to cut when High is over budget. Low mirrors the baked sky only.

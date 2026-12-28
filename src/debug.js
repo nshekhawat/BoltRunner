@@ -9,6 +9,7 @@ import { ATM } from './textures.js';
 
 const lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
 const lum = (r, g, b) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+const TOP = C.SPEED_CAP.normal; // both tests draw the world as blurred as it ever gets
 
 // Renders every biome in all four moods under every palette, through the pipeline the current tier uses (composer on High), samples the pixels
 // behind the health pickup and the pickup itself, and reports the WCAG luminance contrast ratio. The pickup must reach 4.5:1 everywhere; brighten the halo, never darken the biome.
@@ -31,9 +32,9 @@ export function contrastTest(env, { palette = 'normal' } = {}) {
         game.obstacles.active.push(pick); game.obstacles.render(0, 0, 0); game.obstacles.active.pop(); // runs the pulse/halo animation once at a fixed time
         v.set(11, C.PICKUP_HEIGHT, 0).project(camera); const cx = Math.round((v.x + 1) / 2 * size.x), cy = Math.round((v.y + 1) / 2 * size.y);
         v.set(11, C.PICKUP_HEIGHT + 0.5, 0).project(camera); const r = Math.max(3, Math.round(Math.abs((v.y + 1) / 2 * size.y - cy))); // footprint: core + inner halo
-        pick.visible = false; draw(); const bg = sample(cx, cy, r);
+        pick.visible = false; draw(TOP); const bg = sample(cx, cy, r);
         game.obstacles.measureBackgroundSync(renderer, camera); game.obstacles.applyPlate(0); // exactly what the runtime does, once per 1.5 s
-        pick.visible = true; draw(); const fg = sample(cx, cy, r);
+        pick.visible = true; draw(TOP); const fg = sample(cx, cy, r);
         pick.visible = false; game.obstacles.beamMat.opacity = 0;
         const ratios = fg.map((f, i) => (Math.max(f, bg[i]) + 0.05) / (Math.min(f, bg[i]) + 0.05)).sort((a, b) => a - b), ratio = ratios[ratios.length >> 1]; // median pixel
         const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
@@ -73,9 +74,9 @@ export async function readabilityTest(env, { worlds = BIOME_IDS, raw = false, sc
     let at = 0; for (const s of scroll) {
       world.update(1, s - at, 0); at = s;
       for (let p = 0; p < 4; p++) {
-        jumpMood(p); draw(); const bare = spots.map(S => read(S.r));
+        jumpMood(p); draw(TOP); const bare = spots.map(S => read(S.r));
         spots.forEach((S, i) => {
-          stand(S.g, true); draw(); const a = read(S.r), b = bare[i]; stand(S.g, false); let d = 0, dL = 0;
+          stand(S.g, true); draw(TOP); const a = read(S.r), b = bare[i]; stand(S.g, false); let d = 0, dL = 0;
           for (const k of S.mask) { const y1 = lum(a[k], a[k + 1], a[k + 2]), y2 = lum(b[k], b[k + 1], b[k + 2]); d += Math.abs(y1 - y2); dL += Math.abs(Lstar(y1) - Lstar(y2)); }
           S.sum[p][0] += d / S.mask.length / scroll.length; S.sum[p][1] += dL / S.mask.length / scroll.length;
         });

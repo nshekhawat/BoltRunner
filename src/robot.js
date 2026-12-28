@@ -103,8 +103,8 @@ export class Robot {
     this.topper = t; if (t) this.antenna.add(t); this.ball.scale.setScalar(t ? 0 : 1);
   }
   setTrail(id) { this.trailStyle = TRAILS[id] ?? TRAILS.biome; if (this.trailStyle.color) this.trailColor.setHex(this.trailStyle.color); else if (!this.trailStyle.rainbow && this.biomeTrail) this.trailColor.setHex(this.biomeTrail); }
-  // Ghost: same rig, translucent clones of the materials, no trail.
-  static ghost(shared, draw) { const g = {}; for (const k of ['robotMetal', 'robotAccent', 'robotDark', 'robotEye', 'robotGlass']) { g[k] = shared[k].clone(); g[k].transparent = true; g[k].opacity = 0.3; g[k].depthWrite = false; } const r = new Robot(g, draw); r.trail.visible = false; r.group.traverse(o => { o.castShadow = false; }); r.group.position.set(-0.9, 0, -1.6); return r; }
+  // Ghost: same rig, translucent clones of the materials, no trail. They write depth, so the last pass finds the ghost and keeps it crisp.
+  static ghost(shared, draw) { const g = {}; for (const k of ['robotMetal', 'robotAccent', 'robotDark', 'robotEye', 'robotGlass']) { g[k] = shared[k].clone(); g[k].transparent = true; g[k].opacity = 0.3; } const r = new Robot(g, draw); r.trail.visible = false; r.group.traverse(o => { o.castShadow = false; }); r.group.position.set(-0.9, 0, -1.6); return r; }
 
   // The cone of light in front of the chest (light.js). It points straight ahead however far the robot leans, and falls when the robot falls.
   carry(beam) { this.beam = beam; beam.rotation.order = 'YXZ'; beam.rotation.y = C.ROBOT_TURN; this.group.add(beam); }

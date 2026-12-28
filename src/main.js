@@ -63,7 +63,7 @@ function applyBiome(next, prebuilt = null, deferDispose = false, env = null) {
   if (!prebuilt) warmUp(); // sync path (startup, select screen, debug): compile + first-draw every program now, not on the first obstacle of the run
   if (old) { const gen = disposeBiomeChunked(old, oldGeos); if (deferDispose) { const step = () => { if (!gen.next().done) idle(step); }; idle(step); } else for (const _ of gen); }
   renderer.toneMappingExposure = next.def.lighting.exposure; // per-biome exposure; bloom threshold set below (High-Contrast overrides it)
-  hud.biome(next.def); audio.setBiome(next.def.audio); if (!HC.desat.value) bloom.threshold = next.def.lighting.bloomThreshold; emissiveBoost(quality !== 'high'); setDetail(); return next;
+  hud.biome(next.def); audio.setBiome(next.def.audio); post.scenery(next.layers); if (!HC.desat.value) bloom.threshold = next.def.lighting.bloomThreshold; emissiveBoost(quality !== 'high'); setDetail(); return next;
 }
 const switchBiome = id => { const inst = applyBiome(buildBiomeSync(BIOMES[id], shared)); rememberNoise(id); return inst; }; // synchronous (startup, debug)
 // Chunked build on idle time: one generator step per idle callback so the frame never stalls. Resolves with the built instance.
@@ -108,17 +108,20 @@ function guessTier() {
 }
 async function probeFps(tier) {
   setQuality(tier, false); let frames = 0; const t0 = performance.now();
-  while (performance.now() - t0 < 1000) { await new Promise(r => requestAnimationFrame(r)); draw(); frames++; }
+  while (performance.now() - t0 < 1000) { await new Promise(r => requestAnimationFrame(r)); draw(C.SPEED_CAP.normal); frames++; }
   return frames * 1000 / (performance.now() - t0);
 }
 
 // ---- Post-processing ---------------------------------------------------------
 const post = makePost(renderer, scene, camera), { composer, bloom } = post; // vignette: a CSS radial gradient over the canvas (#vignette), composited by the browser — no full-screen pass
-const lightAir = () => { world.air = WEBGPU || document.body.classList.contains('hc') ? 0 : C.SHAFTS[quality] ?? 0; if (world.cur) world.applyState(); }; // light in the air: not on Low, not in High-Contrast Mode
+let plain = false, reduceMotion = false, flow = 0; // High-Contrast Mode; Reduce Motion; u/s the scenery moves past right now: 0 in a pause, in hit-stop and in photo mode
+const lightAir = () => { world.air = WEBGPU || plain ? 0 : C.SHAFTS[quality] ?? 0; if (world.cur) world.applyState(); }; // light in the air: not on Low, not in High-Contrast Mode
 const usesComposer = () => quality === 'high' && !WEBGPU; // only High pays for the render-target chain; Medium and Low draw straight to the canvas with browser MSAA
-function draw() {
+function draw(speed = flow) {
   chestBeam.visible = AIR.lamps.value > 0.01; river?.draw(world.sky);
-  if (usesComposer()) { camera.updateMatrixWorld(); post.light(world.skyU.sunDir.value, AIR.sun.value, world.air ? C.RAYS * world.cur.shafts : 0); composer.render(); } else renderer.render(scene, camera);
+  if (!usesComposer()) { renderer.render(scene, camera); return; }
+  camera.updateMatrixWorld(); post.light(world.skyU.sunDir.value, AIR.sun.value, world.air ? C.RAYS * world.cur.shafts : 0);
+  post.move(plain || reduceMotion ? 0 : speed, world.time, game.crew.root.visible ? C.KEEP_SHARP.echo : game.ghost.group.visible ? C.KEEP_SHARP.ghost : 0); composer.render();
 } // the one way a frame reaches the canvas: the loop, the FPS probe, photo mode and the tests
 await firstMaps; switchBiome(firstWorld);
 // Emissives read without bloom: when the bloom pass is off, every emissive material glows a little harder so neon still pops.
@@ -148,7 +151,7 @@ export function setQuality(q, manual = !autoQuality) { qc.setTier(q, { manual })
 
 // ---- Camera -------------------------------------------------------------------
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), camTarget = new THREE.Vector3(...C.CAMERA_POS), lookTarget = new THREE.Vector3(...C.CAMERA_LOOK);
-camPos.copy(camTarget); camLook.copy(lookTarget); let trauma = 0, hitstop = 0, anticip = 0, nextTier = 0, reduceMotion = false; // trauma model: amplitude = trauma², decays TRAUMA_DECAY/s
+camPos.copy(camTarget); camLook.copy(lookTarget); let trauma = 0, hitstop = 0, anticip = 0, nextTier = 0, boost = 0; // trauma model: amplitude = trauma², decays TRAUMA_DECAY/s
 export function applyFov(base) {
   const a = camera.aspect; // keep the horizontal field of view constant on narrow (portrait) screens
   camera.fov = a >= C.MIN_ASPECT_FOV ? base : THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(base / 2)) * C.MIN_ASPECT_FOV / a));
@@ -167,8 +170,9 @@ function updateCamera(dt) {
   const sh = reduceMotion ? 0 : trauma * trauma * C.SHAKE_MAX;
   camera.position.set(camPos.x + (cosmetic() - 0.5) * sh, camPos.y + (cosmetic() - 0.5) * sh, camPos.z);
   camera.lookAt(camLook);
-  anticip = Math.max(0, anticip - dt); const pull = reduceMotion || anticip <= 0 ? 0 : C.FOV_PULLBACK * Math.sin(Math.min(1, anticip / C.ANTICIPATION_LEAD) * Math.PI); // narrows then releases as the tier is crossed
-  applyFov(C.FOV_BASE + C.FOV_PUSH * norm - pull);
+  anticip = Math.max(0, anticip - dt); const pull = anticip <= 0 ? 0 : C.FOV_PULLBACK * Math.sin(Math.min(1, anticip / C.ANTICIPATION_LEAD) * Math.PI); // narrows then releases as the tier is crossed
+  boost += ((game.rocket ? 1 : 0) - boost) * (1 - Math.exp(-5 * dt));
+  applyFov(reduceMotion ? C.FOV_BASE : C.FOV_BASE + C.FOV_PUSH * norm - pull + C.FOV_ROCKET * boost);
 }
 
 // ---- Effects hooks ----------------------------------------------------------------
@@ -279,7 +283,7 @@ const settings = new Settings({
       case 'quality': if (initial) break; if (v === 'auto') autoTier(); else { autoQuality = false; setQuality(v, true); } break;
       case 'dynamicRes': qc.setDynamic(v); break;
       case 'reduceMotion': reduceMotion = v; break;
-      case 'highContrast': HC.desat.value = v ? 0.6 : 0; HC.sat.value = v ? 0.6 : 0; game.obstacles.setOutline(v); document.body.classList.toggle('hc', v); lightAir(); setGrade(renderer, v); if (!initial) warmUp(); /* the other tone curve means other programs */ bloom.threshold = v ? 3 : biome.def.lighting.bloomThreshold; break; // bloom off for scenery: only the pickup core exceeds 3
+      case 'highContrast': HC.desat.value = v ? 0.6 : 0; HC.sat.value = v ? 0.6 : 0; game.obstacles.setOutline(v); document.body.classList.toggle('hc', v); plain = v; lightAir(); post.final.uniforms.grain.value = v ? 0 : C.GRAIN; setGrade(renderer, v); if (!initial) warmUp(); /* the other tone curve means other programs */ bloom.threshold = v ? 3 : biome.def.lighting.bloomThreshold; break; // bloom off for scenery: only the sun and the street lamps' bulbs exceed 3
       case 'palette': setPalette(v); document.documentElement.style.setProperty('--heart', PALETTES[v].heart); document.documentElement.style.setProperty('--accent', PALETTES[v].accent); break;
       case 'showFps': perf.panel.hidden = !v; break;
       case 'cameraDistance': camDist = v; break;
@@ -369,12 +373,12 @@ renderer.setAnimationLoop(now => {
     while (acc >= TICK) { acc -= TICK; ticks++; if (bench) { bench.tick(TICK); if (bench.frozen) { acc = 0; break; } } game.tick(TICK); if (game.state === 'PLAYING') journey.tick(TICK, game.score, game.speed, journeyHooks); }
     const alpha = acc / TICK;
     game.frame(adv, alpha); journey.render(alpha, adv);
-    world.update(adv, game.speed, game.score); game.robot.trailBright = world.trailBright;
+    world.update(adv, game.speed, game.score); flow = raw > 0 ? game.speed * adv / raw : 0; game.robot.trailBright = world.trailBright;
     fx.update(adv > 0 ? adv : dt, game.speed); spray.tint = world.dustTint; rolling(adv); spray.update(adv, game.speed); game.robot.settle(adv); updateCamera(dt);
     const br = biome.def.particles.breath; if (br && game.state === 'PLAYING') { breathT += dt; if (breathT > br.every) { breathT = 0; fx.emit(0.4, game.renderY + 1.55, 0.3, 5, br.colors, 0.8, 0.6, 0.9, 0.3); } }
     moodT += raw; if (moodT > 0.1) { moodT = 0; audio.setMood(Math.min(1, Math.max(0, (game.speed - C.SPEED_START) / (C.SPEED_CAP.normal - C.SPEED_START))), world.cur.stars); } // AudioParam automation ten times a second, not per frame
   }
-  if (paused && photo) updateCamera(dt);
+  if (paused) { flow = 0; if (photo) updateCamera(dt); }
   bubble.visible = game.bubble; if (bubble.visible) { bubble.position.set(0, game.renderY + 0.95, 0); bubble.rotation.y += dt; }
   if (game.rocket && !paused) fx.emit(-0.5, game.renderY + 0.3, 0.2, 3, ROCKET_COLORS, 4, 2, 0.4, 0.3);
   if (world.phaseName === 'night' && game.state === 'PLAYING') game.sawNight = true;

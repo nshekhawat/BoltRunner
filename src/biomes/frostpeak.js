@@ -6,7 +6,7 @@ const pine = (ctx, M, h, i) => ctx.geo.conifer(M.pine, M.bark, h, i + 1);
 export default {
   id: 'frostpeak', displayName: 'Frost Peak', tagline: 'Snow, ice and the northern lights',
   palette: { sky: 0xa8d0f0, fog: 0xdce8f4, ground: 0xf0f4f8, accent: 0x40c0ff, rim: 0x1a2a50, obstacleTints: [0xffffff, 0xe8f4ff, 0xd8ecff] },
-  lighting: { keyColor: 0xf0f6ff, keyIntensity: 1.8, hemiSky: 0xc0e0ff, hemiGround: 0x8090a0, fogDensity: 0.0095, exposure: 0.95, bloomThreshold: 1.6, sunAz: -0.7 },
+  lighting: { keyColor: 0xf0f6ff, keyIntensity: 1.8, hemiSky: 0xc0e0ff, hemiGround: 0x8090a0, fogDensity: 0.0095, exposure: 0.95, bloomThreshold: 1.8, sunAz: -0.7 },
   startPhase: 1,
   dayNight: [ // pink dawn, bright noon, lavender dusk, deep-blue aurora night
     { ...PH, top: 0x7080b8, horizon: 0xf8c8c0, fog: 0xe0d0d8, sun: 0xffd0b8, sunI: 3.3, hemiSky: 0xc0c8f0, hemiGround: 0x907888, elev: 0.14, stars: 0.1, eyeLight: 2, trail: 1.0, cloud: 0xffe0d8 },

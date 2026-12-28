@@ -17,7 +17,7 @@ function building(ctx, M, w, h, d, i, shop = false) {
 export default {
   id: 'city', displayName: 'Neon City', tagline: 'Rain, neon and puddles that glow',
   palette: { sky: 0x141a3a, fog: 0x1a2040, ground: 0x2a2c33, accent: 0xff3fb0, rim: 0x40f0ff, obstacleTints: [0xffffff, 0xe0f0ff, 0xffe0f0] },
-  lighting: { keyColor: 0x9fb8ff, keyIntensity: 0.8, hemiSky: 0x4050a0, hemiGround: 0x201830, fogDensity: 0.0125, exposure: 1.15, bloomThreshold: 1.2, sunAz: -0.9 },
+  lighting: { keyColor: 0x9fb8ff, keyIntensity: 0.8, hemiSky: 0x4050a0, hemiGround: 0x201830, fogDensity: 0.0125, exposure: 1.15, bloomThreshold: 1.3, sunAz: -0.9 },
   envGlow: [0xff3fb0, 0x40c0ff, 0xffb060, 0x40f0ff], // neon the wet road and the robot reflect
   startPhase: 3,
   dayNight: [ // dawn (grey-blue), noon (overcast), dusk (purple), night (deep blue, neon rules)

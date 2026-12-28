@@ -17,7 +17,7 @@ const mossyRock = (ctx, M, i) => { const G = ctx.geo; return ctx.prim.group().ad
 export default {
   id: 'jungle', displayName: 'Temple Jungle', tagline: 'Mossy ruins, fireflies and golden light',
   palette: { sky: 0x9fd0b0, fog: 0x86a888, ground: 0x4a6a3a, accent: 0xffc040, rim: 0xfff0b0, obstacleTints: [0xffffff, 0xe8f0d8, 0xd8e8c8] },
-  lighting: { keyColor: 0xfff0c0, keyIntensity: 1.6, hemiSky: 0x80c080, hemiGround: 0x203020, fogDensity: 0.011, exposure: 1.05, bloomThreshold: 1.3, sunAz: -0.75 },
+  lighting: { keyColor: 0xfff0c0, keyIntensity: 1.6, hemiSky: 0x80c080, hemiGround: 0x203020, fogDensity: 0.011, exposure: 1.05, bloomThreshold: 1.5, sunAz: -0.75 },
   startPhase: 2,
   dayNight: [ // misty dawn, bright noon with god-rays, golden dusk, blue-green night full of fireflies
     { ...PH, top: 0x6a90a8, horizon: 0xd0e0c0, fog: 0xa8c0a8, sun: 0xffe0c0, sunI: 2.4, hemiSky: 0xa0c0b0, hemiGround: 0x304030, env: 1.08, elev: 0.18, stars: 0, shafts: 0.6, eyeLight: 2, trail: 1.0 },

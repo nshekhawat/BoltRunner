@@ -80,13 +80,13 @@ const bubble = new THREE.Mesh(new THREE.SphereGeometry(1.25, 24, 16), new THREE.
 // real frame). Draw everything hidden once into a 4×4 target: every pooled obstacle, pickup, orb, bubble, ghost and the gateway.
 const warmTarget = new THREE.WebGLRenderTarget(4, 4); const warmList = [];
 function warmUp(extra = null) {
-  warmList.length = 0; for (const list of Object.values(game.obstacles.pools)) for (const g of list) warmList.push(g); warmList.push(...game.obstacles.pickups, game.obstacles.power, bubble, game.ghost.group, journey.gate, game.sparks.mesh, game.crew.root, game.crew.marks, ...game.crew.meshes, ...world.shafts);
+  warmList.length = 0; for (const list of Object.values(game.obstacles.pools)) for (const g of list) warmList.push(g); warmList.push(...game.obstacles.pickups, game.obstacles.power, bubble, game.ghost.group, journey.gate, game.sparks.mesh, game.crew.root, game.crew.marks, ...game.crew.meshes, game.obstacles.decals, ...world.shafts);
   const tmp = extra ? new THREE.Group() : null; if (tmp) { for (const g of extra) { warmList.push(g); tmp.add(g); } scene.add(tmp); }
-  const vis = warmList.map(g => g.visible); for (const g of warmList) { g.visible = true; g.traverse(o => { o.userData.fc = o.frustumCulled; o.frustumCulled = false; }); }
+  const vis = warmList.map(g => g.visible); for (const g of warmList) { g.visible = true; g.traverse(o => { o.userData.fc = o.frustumCulled; o.frustumCulled = false; if (o.isInstancedMesh && !o.count) { o.count = 1; o.userData.none = true; } }); } // an empty instanced mesh would compile but never draw
   const t0 = performance.now();
   if (!usesComposer()) { renderer.setScissorTest(true); renderer.setScissor(0, 0, 4, 4); renderer.render(scene, camera); renderer.setScissorTest(false); } // screen programs differ from render-target ones
   else { renderer.setRenderTarget(warmTarget); renderer.render(scene, camera); renderer.setRenderTarget(null); }
-  warmList.forEach((g, i) => { g.visible = vis[i]; g.traverse(o => { o.frustumCulled = o.userData.fc ?? true; }); });
+  warmList.forEach((g, i) => { g.visible = vis[i]; g.traverse(o => { o.frustumCulled = o.userData.fc ?? true; if (o.userData.none) { o.count = 0; o.userData.none = false; } }); });
   if (tmp) { for (const g of extra) tmp.remove(g); scene.remove(tmp); }
   perf.note(`warm-up ${(performance.now() - t0).toFixed(1)} ms, ${renderer.info.programs?.length ?? '-'} programs`);
 }
@@ -122,13 +122,13 @@ function emissiveBoost(on) { scene.traverse(o => { const m = o.material; if (!m 
 function setDetail() {
   const B = world.biome; if (!B) return; const low = quality === 'low';
   for (let i = 0; i < B.layers.length; i++) { const a = B.layers[i].a; a.visible = !low || i < 2; const m = a.getObjectByName('mirror'); if (m) { m.visible = !low; } }
-  for (const P of B.props) if (P.def.cover) P.band.visible = !low;
+  B.cover.visible = !low; if (B.shade) B.shade.visible = !low; game.obstacles.decalsOn = !low;
   if (B.groundMat.userData.ground?.mirror) B.groundMat.transparent = !low;
 }
 function applyTier(q) {
   quality = q; hud.quality(q, autoQuality);
   bloom.enabled = q === 'high'; renderer.shadowMap.enabled = q !== 'low'; emissiveBoost(q !== 'high');
-  world.sun.castShadow = q !== 'low'; world.sun.shadow.mapSize.setScalar(q === 'high' ? 1024 : 512); if (!WEBGPU && world.sun.shadow.map) { world.sun.shadow.map.dispose(); world.sun.shadow.map = null; }
+  world.setShadows(q); if (!WEBGPU && world.sun.shadow.map) { world.sun.shadow.map.dispose(); world.sun.shadow.map = null; }
   scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
   fx.budget = dust.budget = q === 'low' ? 0.4 : 1; setDetail(); world.shaftsAllowed = q !== 'low'; if (world.cur) world.applyState();
   basePixelRatio = Math.min(devicePixelRatio, q === 'low' ? 1 : matchMedia('(pointer: coarse)').matches ? C.MOBILE_PIXEL_RATIO : C.MAX_PIXEL_RATIO); applyScale(qc.scale);

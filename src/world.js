@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { CONFIG as C } from './config.js';
 import { PHASE } from './biomes/schema.js';
 import { HC, ATM } from './textures.js';
+import { PERIOD, BAND_X } from './ground.js';
 
 const COLOR_KEYS = ['top', 'horizon', 'fog', 'sun', 'hemiSky', 'hemiGround', 'cloud'], NUM_KEYS = [...Object.keys(PHASE).filter(k => !COLOR_KEYS.includes(k)), 'aurora', 'cover', 'sunAz']; // aurora and cover (cloud amount) are optional in presets (default 0)
 const toState = (p, az) => { const s = {}; for (const k of COLOR_KEYS) s[k] = new THREE.Color(p[k]); for (const k of NUM_KEYS) s[k] = p[k] ?? 0; s.sunAz = p.sunAz ?? az ?? -0.8; return s; }; // also clones a state. az: the world's own sun azimuth, for presets that do not set one
@@ -54,15 +55,15 @@ void main(){
 const skyUniforms = noise => ({ top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, sunColor: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, cloudColor: { value: new THREE.Color() }, fogTint: { value: new THREE.Color() }, fogSun: { value: new THREE.Color() }, ground: { value: new THREE.Color() }, stars: { value: 0 }, aurora: { value: 0 }, cover: { value: 0 }, disc: { value: 1 }, lower: { value: 0 }, time: { value: 0 }, noise: { value: noise }, uDesat: HC.desat });
 // One azimuth per mood (preset.sunAz, else the world's lighting.sunAz), used by the visible sun, the key light, the haze glow and the baked environment, so they always agree.
 const sunVector = (out, elev, az) => out.set(Math.cos(az) * Math.cos(elev), Math.sin(elev), -Math.sin(az) * Math.cos(elev)).normalize();
-const SHADOW_CENTRE = new THREE.Vector3(12, 0, -3);
+const SHADOW_AT = new THREE.Vector3(...C.SHADOW_AT);
 
 export class World {
   constructor(scene, shared, camera, flatSky = false) {
     this.scene = scene; this.camera = camera; this.T = shared.textures; this.speed = 0; this.biome = null; this.flatSky = flatSky; // flatSky: no ShaderMaterial (WebGPU evaluation) → background = horizon colour
     scene.fog = new THREE.FogExp2(0xd8c9a8, 0.0075);
-    this.sun = new THREE.DirectionalLight(0xfff0d0, 2.6); this.sun.position.set(12, 18, 10); this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.03;
-    Object.assign(this.sun.shadow.camera, { left: -24, right: 24, top: 13, bottom: -13, near: 1, far: 90 });
+    this.sun = new THREE.DirectionalLight(0xfff0d0, 2.6); this.sun.castShadow = true; this.sun.shadow.bias = -0.0003; this.sun.shadow.normalBias = 0.07;
+    const H = C.SHADOW_HALF; Object.assign(this.sun.shadow.camera, { left: -H, right: H, top: H, bottom: -H, near: 1, far: 160 }).updateProjectionMatrix(); // deep: under a low sun, trees far ahead throw their shadow into view
+    this.sunRay = new THREE.Vector3(); this.sunSide = new THREE.Vector3(); this.sunUp = new THREE.Vector3(); this.slipX = 0; this.slipY = 0; this.setShadows('high');
     this.hemi = new THREE.HemisphereLight(0xbfdfff, 0xc9915a, 1.0);
     this.eyeLight = new THREE.PointLight(0x40e8ff, 0, 18, 1.5); this.eyeLight.position.set(1.3, 1.25, 0.7);
     scene.add(this.sun, this.sun.target, this.hemi, this.eyeLight);
@@ -82,7 +83,7 @@ export class World {
   // Attach a built biome instance. The previous one is detached (caller disposes it). Lighting blends toward the new presets.
   setBiome(inst, immediate = false, pmrem = null, env = null) {
     if (this.biome) this.biome.root.removeFromParent();
-    this.biome = inst; this.scene.add(inst.root);
+    this.biome = inst; this.scene.add(inst.root); this.placeProps();
     this.scene.fog.density = inst.def.lighting.fogDensity;
     const i = this.phaseIndex(); this.phase = i;
     env ??= this.bakeEnvironment(pmrem, inst.def); if (env) { this.envRT?.dispose(); this.envRT = env; this.scene.environment = env.texture; } const target = preset(inst.def, i);
@@ -96,7 +97,7 @@ export class World {
     if (this.flatSky || !pmrem) return null; const s = preset(def, phase);
     if (!this.envScene) { this.envU = skyUniforms(this.T.noise); this.envScene = new THREE.Scene(); this.envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.ShaderMaterial({ uniforms: this.envU, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false })));
       const panel = new THREE.BoxGeometry(9, 5, 0.5); this.envPanels = Array.from({ length: 6 }, (_, i) => { const m = new THREE.Mesh(panel, new THREE.MeshBasicMaterial()), a = i * 1.047 + 0.3; m.position.set(Math.cos(a) * 24, 4 + (i % 2) * 5, Math.sin(a) * 24); m.lookAt(0, 0, 0); this.envScene.add(m); return m; }); }
-    const u = this.envU; this.fillSky(u, s); u.disc.value = 0; u.lower.value = 1; u.uDesat = HC.zero; u.ground.value.setHex(def.palette.ground).multiply(s.sun).multiplyScalar(0.12 + 0.16 * s.sunI);
+    const u = this.envU; this.fillSky(u, s); u.disc.value = 0; u.lower.value = 1; u.uDesat = HC.zero; u.ground.value.setHex(def.palette.ground).multiply(s.sun).multiplyScalar(0.12 + 0.24 * s.sunI * Math.sin(Math.max(C.SHADOW_MIN_ELEV, s.elev)));
     this.envPanels.forEach((m, i) => { const g = def.envGlow; m.visible = !!g; if (g) m.material.color.setHex(g[i % g.length]).multiplyScalar(1.6); });
     return pmrem.fromScene(this.envScene, 0, 0.1, 100);
   }
@@ -114,12 +115,22 @@ export class World {
     const s = this.cur, u = this.skyU;
     this.fillSky(u, s); const night = s.elev < 0;
     ATM.fogColor.value.copy(s.fog); ATM.fogSun.value.copy(u.fogSun.value); ATM.sunDir.value.copy(u.sunDir.value); ATM.density.value = this.scene.fog.density;
-    sunVector(this.sun.position, Math.max(0.5, night ? 0.75 : s.elev), s.sunAz).multiplyScalar(45).add(SHADOW_CENTRE); this.sun.target.position.copy(SHADOW_CENTRE); this.sun.target.updateMatrixWorld(); // light never drops below ~29° so shadows stay readable
+    sunVector(this.sunRay, Math.max(C.SHADOW_MIN_ELEV, night ? 0.75 : s.elev), s.sunAz); this.sunSide.set(-Math.sin(s.sunAz), 0, -Math.cos(s.sunAz)); this.sunUp.crossVectors(this.sunRay, this.sunSide); this.placeSun(0);
     this.scene.fog.color.copy(s.fog); if (this.flatSky) { this.sky.visible = false; (this.scene.background ??= new THREE.Color()).copy(s.horizon); } else this.scene.background = null;
     this.sun.color.copy(s.sun); this.sun.intensity = s.sunI; this.hemi.color.copy(s.hemiSky); this.hemi.groundColor.copy(s.hemiGround); this.hemi.intensity = s.hemiI;
     this.scene.environmentIntensity = s.env; this.eyeLight.intensity = s.eyeLight;
     for (const m of this.shafts) { m.material.opacity = 0.22 * s.shafts; m.visible = this.shaftsAllowed !== false && s.shafts > 0.02; } // invisible when off: five large additive quads of pure overdraw otherwise
     this.trailBright = s.trail; { const k = Math.min(1, 0.12 + s.sunI * 0.42); (this.dustTint ??= new THREE.Color()).copy(s.sun).multiplyScalar(k); } // unlit dust still follows the light of the hour
+  }
+
+  placeProps() { const B = this.biome; B.still.position.x = B.cover.position.x = BAND_X - ATM.scroll.value; }
+  // Tier: size of the shadow map, and the blur in its texels. The caller drops the old map.
+  setShadows(tier) { const S = this.sun.shadow; this.sun.castShadow = tier in C.SHADOW_SIZE; S.mapSize.setScalar(C.SHADOW_SIZE[tier] ?? 1024); this.texel = 2 * C.SHADOW_HALF / S.mapSize.x; S.radius = C.SHADOW_BLUR / this.texel; }
+  // The shadow map travels with the scenery for up to one texel, then steps back by exactly one. So a shadow keeps its place on the texel grid while it
+  // scrolls past, and its edge does not crawl. dx: how far the scenery has moved toward −x.
+  placeSun(dx) {
+    this.slipX = (this.slipX + dx * this.sunSide.x) % this.texel; this.slipY = (this.slipY + dx * this.sunUp.x) % this.texel;
+    const at = this.sun.target.position.copy(SHADOW_AT).addScaledVector(this.sunSide, -this.slipX).addScaledVector(this.sunUp, -this.slipY); this.sun.position.copy(at).addScaledVector(this.sunRay, 100);
   }
 
   // How wet the ground is at a world position, 0 (dry) to 1 (standing water): the mask the ground shader draws.
@@ -135,10 +146,10 @@ export class World {
       this.applyState();
     }
     const dx = speed * dt;
-    ATM.scroll.value = (ATM.scroll.value + dx) % 200; ATM.time.value = this.time; // every scale the ground shader samples also repeats after 200 u: no precision drift on long runs
+    this.placeSun(dx); ATM.scroll.value = (ATM.scroll.value + dx) % PERIOD; ATM.time.value = this.time; // every scale the ground shader samples also repeats after PERIOD: no precision drift on long runs
     if (this.flatSky) for (const m of [B.groundMat, B.laneMat]) for (const t of [m.map, m.normalMap, m.roughnessMap]) t.offset.x = ATM.scroll.value / 10; // WebGPU runs none of the injected shaders: scroll the textures themselves
     for (let i = 0; i < B.layers.length; i++) { const L = B.layers[i], m = L.a; m.position.x -= dx * L.par; if (m.position.x < -20 - L.len) m.position.x += L.len; if (L.def.update) L.def.update(L, dt, this.time); }
-    for (let i = 0; i < B.props.length; i++) { const P = B.props[i], b = P.band; b.position.x -= dx; if (b.position.x < -20 - P.len) b.position.x += P.len; if (P.def.update) for (let k = 0; k < P.items.length; k++) P.def.update(P.items[k], dt, this.time); }
+    this.placeProps(); for (let i = 0; i < B.live.length; i++) B.live[i].def.update(B.live[i].g, dt, this.time);
     for (const A of B.ambient) {
       const p = A.pos, s = A.spec, ax = s.area.x, ay = s.area.y, az = s.area.z, v = s.vel, sway = s.sway ?? 0, wx = ax[1] - ax[0], wy = ay[1] - ay[0];
       for (let i = 0; i < A.n; i++) {

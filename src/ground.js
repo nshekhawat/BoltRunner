@@ -5,6 +5,7 @@ import { computeNoise, smooth, take } from './noise.js';
 import { mulberry32 } from './daily.js';
 
 export const TILE = 10; // u covered by one repeat, along x and in depth
+export const PERIOD = 200, BAND_X = -60; // u. Relief, slow noise and props all repeat after this much scroll; the bands of props begin at BAND_X, far enough left for the orbiting cameras
 export const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, step = (a, b, x) => smooth(clamp((x - a) / (b - a))), mod = (a, n) => ((a % n) + n) % n;
 
 // ---- Kit for the worlds' height fields -------------------------------------------------------------------------------------------------------------

@@ -47,16 +47,16 @@ export const ridged = (u, v, o) => 1 - Math.abs(fbm(u, v, o) * 2 - 1);
 export { fbm, step, lerp };
 
 // ---- Cards: textured quads with hand-set normals so a flat clump shades like a volume -------------------------------------------------
-class Quads { constructor() { this.p = []; this.n = []; this.u = []; }
-  add(o, r, t, n, root = 0) { // o = bottom-centre, r = half-width vector, t = full height vector, n = shading normal
-    const q = [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]; for (const [a, b] of q) { this.p.push(o.x + r.x * a + t.x * b, o.y + r.y * a + t.y * b, o.z + r.z * a + t.z * b); this.n.push(n.x, n.y, n.z); this.u.push((a + 1) / 2, root + b * (1 - root)); } }
-  mesh(mat, shadow = true) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2)); const m = mesh(g, mat, 0, 0, 0, shadow); m.receiveShadow = false; m.userData.noOutline = true; return m; } }
+class Quads { constructor() { this.p = []; this.n = []; this.u = []; this.c = []; }
+  add(o, r, t, n, light) { // o = bottom-centre, r = half-width vector, t = full height vector, n = shading normal, light(x, y, z, b) = how much daylight reaches that corner (0–1; b: 0 at the card's root, 1 at its tip)
+    const q = [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]; for (const [a, b] of q) { const x = o.x + r.x * a + t.x * b, y = o.y + r.y * a + t.y * b, z = o.z + r.z * a + t.z * b, l = light ? light(x, y, z, b) : 1; this.p.push(x, y, z); this.n.push(n.x, n.y, n.z); this.u.push((a + 1) / 2, b); this.c.push(l, l, l); } }
+  mesh(mat, shadow = true) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3)); const m = mesh(g, mat, 0, 0, 0, shadow); m.receiveShadow = false; m.userData.noOutline = true; return m; } }
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
-// Leafy crown: cards scattered over an ellipsoid, each lit as if it were the ellipsoid's surface.
-export function crown(mat, [rx, ry, rz], x, y, z, { n = 26, size = 1.4, seed = 1 } = {}) {
-  const Q = new Quads(), R = seeded(seed * 131 + 7);
+// Leafy crown: cards scattered over an ellipsoid, each lit as if it were the ellipsoid's surface. Leaves deep inside and underneath get less light: core at the centre (1 = none lost).
+export function crown(mat, [rx, ry, rz], x, y, z, { n = 26, size = 1.4, seed = 1, core = 0.34 } = {}) {
+  const Q = new Quads(), R = seeded(seed * 131 + 7), light = core < 1 ? (X, Y, Z) => (core + (1 - core) * step(0.4, 1.2, Math.hypot(X / rx, Y / ry, Z / rz))) * (0.68 + 0.32 * step(-1, 0.5, Y / ry)) : null;
   for (let i = 0; i < n; i++) { const cy = 1 - 2 * (i + 0.5) / n, a = i * 2.39996 + R(), s = Math.sqrt(1 - cy * cy), d = V(Math.cos(a) * s, cy, Math.sin(a) * s), r = V(R() - 0.5, R() - 0.5, R() - 0.5).cross(d).normalize(), t = r.clone().cross(d).add(d.clone().multiplyScalar((R() - 0.5) * 0.9)).normalize(), k = size * (0.75 + R() * 0.5);
-    Q.add(V(d.x * rx * 0.72, d.y * ry * 0.72, d.z * rz * 0.72).addScaledVector(t, -k / 2), r.multiplyScalar(k / 2), t.multiplyScalar(k), d.setY(d.y + 0.35).normalize()); }
+    Q.add(V(d.x * rx * 0.72, d.y * ry * 0.72, d.z * rz * 0.72).addScaledVector(t, -k / 2), r.multiplyScalar(k / 2), t.multiplyScalar(k), d.setY(d.y + 0.35).normalize(), light); }
   const m = Q.mesh(mat); m.position.set(x, y, z); return m;
 }
 // Upright tuft (grass, ferns): a few crossed cards, normals mostly up so it takes the ground's light.
@@ -67,11 +67,11 @@ export function tuft(mat, w, h, n = 3, seed = 1, lean = 0.25) {
 }
 // Conifer: drooping branch cards in rings around a trunk. The card's v axis runs from trunk (0) to tip (1).
 export function conifer(mat, bark, h, seed = 1) {
-  const g = new THREE.Group(), Q = new Quads(), R = seeded(seed * 97 + 11), rings = 11;
+  const g = new THREE.Group(), Q = new Quads(), R = seeded(seed * 97 + 11), rings = 11, light = (x, y, z, b) => 0.36 + 0.64 * b; // dark at the trunk, open at the tips
   g.add(mesh(new THREE.CylinderGeometry(h * 0.004, h * 0.026, h * 0.8, 6), bark, 0, h * 0.4, 0));
   for (let t = 0; t < rings; t++) { const f = t / rings, y = h * (0.14 + 0.82 * f), r = h * 0.25 * (1 - f) ** 0.85 + h * 0.025, n = t < 7 ? 7 : 5;
     for (let i = 0; i < n; i++) { const a = i / n * 6.283 + t * 0.9 + R() * 0.5, c = Math.cos(a), s = Math.sin(a), l = r * (0.8 + R() * 0.35), d = V(c * l, -l * (0.42 - f * 0.3), s * l), N = V(c * 0.6, 0.75, s * 0.6).normalize(), w = l * 0.52;
-      Q.add(V(0, y, 0), V(-s * w, 0, c * w), d, N); Q.add(V(0, y - l * 0.08, 0), V(-s * w * 0.3, w * 0.55, c * w * 0.3), d, N); } }
+      Q.add(V(0, y, 0), V(-s * w, 0, c * w), d, N, light); Q.add(V(0, y - l * 0.08, 0), V(-s * w * 0.3, w * 0.55, c * w * 0.3), d, N, light); } }
   g.add(Q.mesh(mat)); return g;
 }
 // Billowing column (steam, spores, dust): three crossed cards. The caller animates scale.y / rotation.y.
@@ -90,4 +90,13 @@ export function car(P, M, body) {
   for (const [x, z] of [[-1.15, 0.68], [1.15, 0.68], [-1.15, -0.68], [1.15, -0.68]]) { g.add(P.cyl(0.33, 0.33, 0.24, M.tyre, x, 0.33, z, 16).rotateX(Math.PI / 2), P.cyl(0.19, 0.19, 0.26, M.rim ?? M.glass, x, 0.33, z, 10).rotateX(Math.PI / 2)); }
   if (M.tail) for (const z of [-0.55, 0.55]) g.add(P.box(0.06, 0.12, 0.28, M.tail, -1.93, 0.74, z), P.box(0.06, 0.12, 0.26, M.lamp, 1.9, 0.66, z));
   g.traverse(o => { if (o.isMesh && o.material !== body) o.castShadow = false; }); return g; // the body alone throws the whole shadow
+}
+
+// Soft dark patch on the ground under a prop: as wide as what touches the ground, plus a share of what hangs over it (crowns take the light of the sky).
+const _p = new THREE.Vector3();
+export function groundShade(mat, prop, y = 0) {
+  const foot = new THREE.Box2(), all = new THREE.Box2(), c = new THREE.Vector2(), a = new THREE.Vector2(), b = new THREE.Vector2(); prop.updateMatrixWorld(true);
+  prop.traverse(o => { if (!o.isMesh || o.name || o.material.transparent) return; const q = o.geometry.attributes.position; for (let i = 0; i < q.count; i++) { _p.fromBufferAttribute(q, i).applyMatrix4(o.matrixWorld); c.set(_p.x, _p.z); all.expandByPoint(c); if (_p.y < 0.5) foot.expandByPoint(c); } });
+  if (foot.isEmpty()) return null; foot.getSize(a); all.getSize(b); foot.getCenter(c);
+  const m = mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat, c.x, y + 0.02, c.y, false); m.scale.set(0.5 + a.x * 1.25 + (b.x - a.x) * 0.3, 1, 0.5 + a.y * 1.25 + (b.y - a.y) * 0.3); return m;
 }

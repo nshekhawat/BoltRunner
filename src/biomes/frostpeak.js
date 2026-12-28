@@ -1,6 +1,6 @@
 // Frozen mountain pass: packed snow with ice patches, pine trees, peaks, falling snow, aurora at night, breath fog.
 import { computeNoise } from '../noise.js';
-import { TILE, scatter, dome, rgb, rutAt, shoulderAt, treadAt, step, mix, clamp, noiseWH } from '../ground.js';
+import { TILE, scatter, dome, warp, rgb, rutAt, shoulderAt, treadAt, step, mix, clamp, noiseWH } from '../ground.js';
 const PH = { hemiI: 0.3, env: 0.8, shafts: 0, cloud: 0xffffff, cover: 0.5 };
 const pine = (ctx, M, h, i) => ctx.geo.conifer(M.pine, M.bark, h, i + 1);
 export default {
@@ -9,9 +9,9 @@ export default {
   lighting: { keyColor: 0xf0f6ff, keyIntensity: 1.8, hemiSky: 0xc0e0ff, hemiGround: 0x8090a0, fogDensity: 0.0095, exposure: 0.95, bloomThreshold: 1.6, sunAz: -0.7 },
   startPhase: 1,
   dayNight: [ // pink dawn, bright noon, lavender dusk, deep-blue aurora night
-    { ...PH, top: 0x7080b8, horizon: 0xf8c8c0, fog: 0xe0d0d8, sun: 0xffd0b8, sunI: 1.5, hemiSky: 0xc0c8f0, hemiGround: 0x907888, elev: 0.14, stars: 0.1, eyeLight: 2, trail: 1.0, cloud: 0xffe0d8 },
-    { ...PH, top: 0x2a68b8, horizon: 0xa8cbe8, fog: 0xc2d8ea, sun: 0xffe6c8, sunI: 2.9, hemiSky: 0xc0e0ff, hemiGround: 0x8090a0, hemiI: 0.3, env: 0.85, elev: 0.42, stars: 0, eyeLight: 0, trail: 0.8 },
-    { ...PH, top: 0x4a96dc, horizon: 0xff9a5e, fog: 0xd4a4ac, sun: 0xffb06c, sunI: 3.2, hemiSky: 0x9cb0dc, hemiGround: 0x806878, hemiI: 0.4, env: 0.95, elev: 0.18, sunAz: 0.5, stars: 0, eyeLight: 3, trail: 1.1, cloud: 0xffa8b0 },
+    { ...PH, top: 0x7080b8, horizon: 0xf8c8c0, fog: 0xe0d0d8, sun: 0xffd0b8, sunI: 3.3, hemiSky: 0xc0c8f0, hemiGround: 0x907888, elev: 0.14, stars: 0.1, eyeLight: 2, trail: 1.0, cloud: 0xffe0d8 },
+    { ...PH, top: 0x2a68b8, horizon: 0xa8cbe8, fog: 0xc2d8ea, sun: 0xffe6c8, sunI: 3.4, hemiSky: 0xc0e0ff, hemiGround: 0x8090a0, hemiI: 0.3, env: 0.85, elev: 0.42, stars: 0, eyeLight: 0, trail: 0.8 },
+    { ...PH, top: 0x4a96dc, horizon: 0xff9a5e, fog: 0xd4a4ac, sun: 0xffb06c, sunI: 7.7, hemiSky: 0x9cb0dc, hemiGround: 0x806878, hemiI: 0.3, env: 0.72, elev: 0.18, sunAz: 0.5, stars: 0, eyeLight: 3, trail: 1.1, cloud: 0xffa8b0 },
     { ...PH, top: 0x030616, horizon: 0x1a2c5a, fog: 0x1a2440, sun: 0xa0b8ff, sunI: 0.5, hemiSky: 0x304880, hemiGround: 0x101828, hemiI: 0.4, env: 0.2, elev: -0.3, stars: 1, eyeLight: 6, trail: 1.6, aurora: 1, cloud: 0x203050 },
   ],
 
@@ -44,7 +44,7 @@ export default {
   ground: { // packed snow with lumps and wind-carved ripples; the wet parts are blue ice
     surface: { relief: 3, gain: 1.12, wetTint: 0x66869c, damp: 0 }, bump: 0.3, levels: [-0.1, 0.5],
     *field(o, S) {
-      const g = computeNoise(S, { scale: 32, octaves: 4, seed: 81 }), w = computeNoise(S, { scale: 5, octaves: 4, seed: 82 }), wide = computeNoise(S, { scale: 3, octaves: 3, seed: 83 }), lump = scatter(S, S, TILE, TILE, 76, 150, 0.04, 0.2, 1.4); yield;
+      const g = computeNoise(S, { scale: 32, octaves: 4, seed: 81 }), wide = computeNoise(S, { scale: 3, octaves: 3, seed: 83 }), bend = computeNoise(S, { scale: 4, octaves: 3, seed: 78 }), w = warp(computeNoise(S, { scale: 5, octaves: 4, seed: 82 }), wide, bend, S, 0.45), lump = scatter(S, S, TILE, TILE, 76, 150, 0.04, 0.2, 1.4); yield;
       for (let i = 0; i < S * S; i++) {
         const x = i % S / S, y = (i / S | 0) / S, rip = Math.sin(((x * 10 + y * 5) + w[i] * 3) * 6.283), l = dome(lump.d[i], (g[i] - 0.5) * 1.6);
         o.H[i] = 0.44 + (wide[i] - 0.5) * 0.4 + (w[i] - 0.5) * 0.45 + rip * 0.04 + (g[i] - 0.5) * 0.2 + l * 0.12; o.Q[i] = 0.93;
@@ -73,9 +73,9 @@ export default {
         color: (c, y, ny, u, d) => c.copy(rock).lerp(snow, G.step(0.52, 0.72, ny + (G.fbm(u, d, { scale: 40, octaves: 2, seed: 6 }) - 0.5) * 0.45)) })); } })),
   ],
   props: [
-    { count: 6, every: [12, 28], z: [-11, -3.5], scale: [0.7, 1.3], make: (ctx, M, i) => pine(ctx, M, 3.6 + (i % 3) * 1.4, i + 30) },
-    { count: 7, every: [12, 26], z: [-10, -4], scale: [0.6, 1.5], make: (ctx, M, i) => { const G = ctx.geo; return ctx.prim.group().add(G.rock(M.rock, [1, 0.75, 0.8], 0, 0.3, 0, { seed: i + 1 }), G.rock(M.snow, [0.86, 0.3, 0.7], 0.02, 0.78, -0.03, { seed: i + 1, detail: 3, amp: 0.3 })); } },
-    { count: 3, every: [30, 90], z: [-7, -3.5], make: (ctx, M, i) => { const { prim: P } = ctx, g = P.group(); for (let k = 0; k < 4; k++) { const c = P.cone(0.15, 0.7 + (k % 2) * 0.5, M.icicle, (k - 1.5) * 0.3, 0.45, (k % 2) * 0.2, 5); c.rotation.z = (k - 1.5) * 0.25; g.add(c); } return g; } }, // ice crystal cluster
+    { every: [12, 28], z: [-11, -3.5], scale: [0.7, 1.3], make: (ctx, M, i) => pine(ctx, M, 3.6 + (i % 3) * 1.4, i + 30) },
+    { every: [12, 26], z: [-10, -4], scale: [0.6, 1.5], make: (ctx, M, i) => { const G = ctx.geo; return ctx.prim.group().add(G.rock(M.rock, [1, 0.75, 0.8], 0, 0.3, 0, { seed: i + 1 }), G.rock(M.snow, [0.86, 0.3, 0.7], 0.02, 0.78, -0.03, { seed: i + 1, detail: 3, amp: 0.3 })); } },
+    { every: [30, 90], z: [-7, -3.5], make: (ctx, M, i) => { const { prim: P } = ctx, g = P.group(); for (let k = 0; k < 4; k++) { const c = P.cone(0.15, 0.7 + (k % 2) * 0.5, M.icicle, (k - 1.5) * 0.3, 0.45, (k % 2) * 0.2, 5); c.rotation.z = (k - 1.5) * 0.25; g.add(c); } return g; } }, // ice crystal cluster
   ],
   particles: {
     ambient: [

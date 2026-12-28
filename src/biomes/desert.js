@@ -1,6 +1,6 @@
 // Desert canyon: the v1 world. Sand, terracotta mesas, warm sun, dust motes.
 import { computeNoise } from '../noise.js';
-import { TILE, scatter, dome, rgb, rutAt, shoulderAt, treadAt, step, mix, clamp, noiseWH } from '../ground.js';
+import { TILE, scatter, dome, warp, rgb, rutAt, shoulderAt, treadAt, step, mix, clamp, noiseWH } from '../ground.js';
 const PH = { hemiI: 0.35, env: 1.0, cover: 0.45, shafts: 0 };
 // Cactus roughly w wide and h tall (obstacles are fitted to their archetype box) with `arms` side arms. Origin on the ground.
 function cactus(ctx, M, w, h, arms) {
@@ -16,9 +16,9 @@ export default {
   lighting: { keyColor: 0xfff0d0, keyIntensity: 2.0, hemiSky: 0xbfdfff, hemiGround: 0xc9915a, fogDensity: 0.0085, exposure: 1.0, bloomThreshold: 1.3, sunAz: 0.12 },
   startPhase: 2,
   dayNight: [ // dawn, noon, dusk, night
-    { ...PH, top: 0x4a74b8, horizon: 0xf2b27c, fog: 0xe0a676, sun: 0xffb469, sunI: 3.8, hemiSky: 0xb0b8ff, hemiGround: 0xa07050, elev: 0.2, stars: 0, eyeLight: 1,  trail: 1.0, cloud: 0xffd0b8 },
+    { ...PH, top: 0x4a74b8, horizon: 0xf2b27c, fog: 0xe0a676, sun: 0xffb469, sunI: 8.4, hemiSky: 0xb0b8ff, hemiGround: 0xa07050, elev: 0.2, stars: 0, eyeLight: 1,  trail: 1.0, cloud: 0xffd0b8 },
     { ...PH, top: 0x1e5fc8, horizon: 0x8fbde8, fog: 0xd2c0a4, sun: 0xfff0d0, sunI: 3.2, hemiSky: 0xbfdfff, hemiGround: 0xc9915a, hemiI: 0.55, env: 0.6, elev: 0.8, stars: 0, eyeLight: 0, trail: 0.8, cloud: 0xffffff },
-    { ...PH, top: 0x3f8ed8, horizon: 0xff7e2a, fog: 0xd8957a, sun: 0xffa04a, sunI: 4.2, hemiSky: 0x8ea6e0, hemiGround: 0xa8683c, hemiI: 0.45, elev: 0.2, sunAz: 0.5, stars: 0, eyeLight: 2, trail: 1.0, cloud: 0xff9a9a, cover: 0.55 },
+    { ...PH, top: 0x3f8ed8, horizon: 0xff7e2a, fog: 0xd8957a, sun: 0xffa04a, sunI: 10, hemiSky: 0x8ea6e0, hemiGround: 0xa8683c, hemiI: 0.34, env: 0.75, elev: 0.2, sunAz: 0.5, stars: 0, eyeLight: 2, trail: 1.0, cloud: 0xff9a9a, cover: 0.55 },
     { ...PH, top: 0x050818, horizon: 0x18244e, fog: 0x121a36, sun: 0x8fa8ff, sunI: 0.5, hemiSky: 0x2a3a70, hemiGround: 0x101020, hemiI: 0.3, env: 0.12, elev: -0.35, stars: 1, shafts: 0, eyeLight: 8, trail: 1.6, cloud: 0x1e2a50 },
   ],
 
@@ -50,11 +50,11 @@ export default {
   ground: { // wind-rippled sand with pebbles; a few damp patches
     surface: { relief: 2.6, gain: 1.3, wetTint: 0x64584a, damp: 0.4 }, bump: 0.26, levels: [-0.6, 0.3],
     *field(o, S) {
-      const sand = computeNoise(S, { scale: 6, octaves: 5, seed: 3 }), grain = computeNoise(S, { scale: 64, octaves: 3, seed: 11 }), wide = computeNoise(S, { scale: 3, octaves: 4, seed: 12 }); yield;
+      const grain = computeNoise(S, { scale: 64, octaves: 3, seed: 11 }), wide = computeNoise(S, { scale: 3, octaves: 4, seed: 12 }), bend = computeNoise(S, { scale: 4, octaves: 3, seed: 13 }), sand = warp(computeNoise(S, { scale: 6, octaves: 5, seed: 3 }), wide, bend, S, 0.45); yield; // bent: a low sun shows every straight line
       const peb = scatter(S, S, TILE, TILE, 74, 260, 0.018, 0.09, 1.3); yield;
       for (let i = 0; i < S * S; i++) {
-        const x = i % S / S, y = (i / S | 0) / S, h = sand[i], g = grain[i], rip = Math.sin(((x * 5 + y * 14) + h * 2.2) * 6.283) * step(0.35, 0.6, wide[i]), p = dome(peb.d[i], (g - 0.5) * 1.2);
-        o.H[i] = 0.42 + (wide[i] - 0.5) * 0.4 + (h - 0.5) * 0.34 + rip * 0.045 + (g - 0.5) * 0.16 + p * 0.34; o.Q[i] = 0.98;
+        const x = i % S / S, y = (i / S | 0) / S, h = sand[i], g = grain[i], rip = Math.sin(((x * 4 + y * 13) + h * 5 + wide[i] * 3) * 6.283) * step(0.5, 0.68, wide[i]), p = dome(peb.d[i], (g - 0.5) * 1.2);
+        o.H[i] = 0.42 + (wide[i] - 0.5) * 0.4 + (h - 0.5) * 0.34 + rip * 0.03 + (g - 0.5) * 0.16 + p * 0.34; o.Q[i] = 0.98;
         const d = 1.06 - g * 0.24; rgb(o, i, mix(200, 238, h) * d, mix(148, 184, h) * d, mix(98, 130, h) * d);
         if (p > 0.05) rgb(o, i, 178, 118, 84, 0.62 + peb.id[i] * 0.6);
       }
@@ -85,11 +85,11 @@ export default {
     },
   })),
   props: [
-    { count: 6, every: [14, 30], z: [-13, -4], scale: [0.9, 1.7], make: (ctx, M, i) => cactus(ctx, M, 0.9, 1.5 + (i % 3) * 0.5, i % 3) },
-    { count: 9, every: [8, 18], z: [-13, -3.4], scale: [0.5, 1.5], make: (ctx, M, i) => { const g = ctx.prim.group(), G = ctx.geo; g.add(G.rock(M.rock, [0.9, 0.62, 0.7], 0, 0.22, 0, { seed: i + 1 }), G.rock(M.rock, [0.34, 0.26, 0.3], 0.95, 0.08, 0.35, { seed: i + 20, detail: 2 }), G.rock(M.rock, [0.2, 0.15, 0.2], -0.8, 0.05, 0.5, { seed: i + 40, detail: 2 })); return g; } },
-    { count: 44, every: [1.4, 3.2], z: [-13, -2.4], scale: [0.6, 1.5], cover: true, make: (ctx, M, i) => ctx.prim.group().add(ctx.geo.tuft(M.grass, 0.9, 0.62, 3, i)) },
-    { count: 26, every: [3, 5], z: [2.4, 5], scale: [0.4, 0.8], cover: true, make: (ctx, M, i) => ctx.prim.group().add(i % 3 ? ctx.geo.tuft(M.grass, 0.8, 0.5, 2, i + 60) : ctx.geo.rock(M.rock, [0.3, 0.2, 0.26], 0, 0.05, 0, { seed: i + 70, detail: 2 })) },
-    { count: 2, every: [60, 140], z: [-30, -20], make: (ctx, M) => { const g = ctx.prim.group(), m = ctx.geo.smoke(M.dust, 5, 9); m.name = 'devil'; g.add(m); return g; }, update: (g, dt) => { g.rotation.y += dt * 2.5; } }, // dust devil (named: it spins, so it must not be merged into the band)
+    { every: [14, 30], z: [-13, -4], scale: [0.9, 1.7], make: (ctx, M, i) => cactus(ctx, M, 0.9, 1.5 + (i % 3) * 0.5, i % 3) },
+    { every: [8, 18], z: [-13, -3.4], scale: [0.5, 1.5], make: (ctx, M, i) => { const g = ctx.prim.group(), G = ctx.geo; g.add(G.rock(M.rock, [0.9, 0.62, 0.7], 0, 0.22, 0, { seed: i + 1 }), G.rock(M.rock, [0.34, 0.26, 0.3], 0.95, 0.08, 0.35, { seed: i + 20, detail: 2 }), G.rock(M.rock, [0.2, 0.15, 0.2], -0.8, 0.05, 0.5, { seed: i + 40, detail: 2 })); return g; } },
+    { every: [1.4, 3.2], z: [-13, -2.4], scale: [0.6, 1.5], cover: true, make: (ctx, M, i) => ctx.prim.group().add(ctx.geo.tuft(M.grass, 0.9, 0.62, 3, i)) },
+    { every: [3, 5], z: [2.4, 5], scale: [0.4, 0.8], cover: true, make: (ctx, M, i) => ctx.prim.group().add(i % 3 ? ctx.geo.tuft(M.grass, 0.8, 0.5, 2, i + 60) : ctx.geo.rock(M.rock, [0.3, 0.2, 0.26], 0, 0.05, 0, { seed: i + 70, detail: 2 })) },
+    { every: [60, 140], z: [-30, -20], shade: 0, make: (ctx, M) => { const g = ctx.prim.group(), m = ctx.geo.smoke(M.dust, 5, 9); m.name = 'devil'; g.add(m); return g; }, update: (g, dt) => { g.rotation.y += dt * 2.5; } }, // dust devil (named: it spins, so it must not be merged into the band)
   ],
   particles: {
     ambient: [{ count: 160, color: 0xfff2d0, size: 0.09, opacity: 0.5, vel: [-0.4, 0, 0], sway: 0.3, area: { x: [-10, 30], y: [0, 8], z: [-8, 8] } }],
@@ -107,7 +107,7 @@ export default {
     hazard: { impact: 'steam', makeMesh: (ctx, M) => { const { prim: P, THREE } = ctx, g = P.group(); g.add(P.cyl(0.55, 0.65, 0.35, M.vent, 0, 0.17, 0, 12), P.cyl(0.3, 0.3, 0.12, M.dark, 0, 0.4, 0, 12));
       const steam = ctx.geo.smoke(M.steam, 1.25, 1.6, 0.4); steam.name = 'plume'; steam.userData.noOutline = true; g.add(steam); return g; } },
     chaser: { impact: 'rustle', makeMesh: (ctx, M) => { const { prim: P, THREE } = ctx, g = P.group(), r = P.group(); r.name = 'roll'; r.position.y = 0.55;
-      r.add(ctx.geo.crown(M.weed, [0.42, 0.42, 0.42], 0, 0, 0, { n: 18, size: 0.62, seed: 4 })); g.add(r); return g; } },
+      r.add(ctx.geo.crown(M.weed, [0.42, 0.42, 0.42], 0, 0, 0, { core: 1, n: 18, size: 0.62, seed: 4 })); g.add(r); return g; } },
   },
   pickup: { makePickupShell: (ctx, M) => { const { prim: P } = ctx, g = P.group(); // brass battery cell with cooling fins; core stays visible through the glass
     for (const a of [0, 1, 2, 3]) { const f = P.box(0.06, 0.55, 0.3, M.brass, 0, 0, 0); f.rotation.y = a * Math.PI / 4; f.geometry.translate(0, 0, 0.62); g.add(f); }

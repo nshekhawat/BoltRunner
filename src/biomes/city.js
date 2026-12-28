@@ -21,9 +21,9 @@ export default {
   envGlow: [0xff3fb0, 0x40c0ff, 0xffb060, 0x40f0ff], // neon the wet road and the robot reflect
   startPhase: 3,
   dayNight: [ // dawn (grey-blue), noon (overcast), dusk (purple), night (deep blue, neon rules)
-    { ...PH, top: 0x3a4a78, horizon: 0xc09090, fog: 0x585070, sun: 0xffd0b0, sunI: 1.2, hemiSky: 0x8090c0, hemiGround: 0x403040, elev: 0.1, stars: 0.1, eyeLight: 3, trail: 1.0 },
+    { ...PH, top: 0x3a4a78, horizon: 0xc09090, fog: 0x585070, sun: 0xffd0b0, sunI: 2.6, hemiSky: 0x8090c0, hemiGround: 0x403040, elev: 0.1, stars: 0.1, eyeLight: 3, trail: 1.0 },
     { ...PH, top: 0x6a7898, horizon: 0xb0b8c8, fog: 0x8a90a0, sun: 0xe8ecf4, sunI: 1.3, hemiSky: 0xb0b8d0, hemiGround: 0x505060, hemiI: 0.6, elev: 0.7, stars: 0, eyeLight: 1, trail: 0.8, cloud: 0xc8ccd8 },
-    { ...PH, top: 0x2f74c0, horizon: 0xff7436, fog: 0x8a5c66, sun: 0xff984e, sunI: 2.6, hemiSky: 0x7088c8, hemiGround: 0x3a2838, hemiI: 0.4, elev: 0.18, sunAz: 0.5, stars: 0, eyeLight: 5, trail: 1.3, cloud: 0xff8aa0, cover: 0.65 },
+    { ...PH, top: 0x2f74c0, horizon: 0xff7436, fog: 0x8a5c66, sun: 0xff984e, sunI: 6.2, hemiSky: 0x7088c8, hemiGround: 0x3a2838, hemiI: 0.3, env: 0.75, elev: 0.18, sunAz: 0.5, stars: 0, eyeLight: 5, trail: 1.3, cloud: 0xff8aa0, cover: 0.65 },
     { ...PH, top: 0x0a0f24, horizon: 0x43385e, fog: 0x2c2c48, sun: 0xb4c4ff, sunI: 2.0, hemiSky: 0x3040a0, hemiGround: 0x180c28, hemiI: 0.7, env: 1.3, elev: -0.3, stars: 0.12, eyeLight: 7, trail: 1.6 },
   ],
 
@@ -47,7 +47,7 @@ export default {
     const grate = canvasTexture(64, (x, y) => ((x % 8) < 3 || (y % 8) < 3) ? [40, 42, 48] : [12, 12, 16]);
     return {
       windows, shop: std({ color: 0x15161a, emissive: 0xffffff, emissiveMap: shopEm, emissiveIntensity: 1.1, roughness: 0.25 }), sign: std({ color: 0x050505, emissive: 0xffffff, emissiveMap: signs, emissiveIntensity: 2.2, roughness: 0.4 }),
-      concrete: std({ color: 0x4a4b50, roughness: 0.9 }), pool: ctx.basic({ map: ST.dot, color: 0xffb870, transparent: true, opacity: 0.34, depthWrite: false, blending: 2 }),
+      concrete: std({ color: 0x4a4b50, roughness: 0.9 }), pool: Object.assign(ctx.basic({ map: ST.dot, color: 0xffb870, transparent: true, opacity: 0.34, depthWrite: false, blending: 2 }), { userData: { order: -3.5 } }), // drawn before the dark patches, so it never lights the ground under a parked car
       carBody: [0x8a1016, 0x9aa2ac].map(c => std({ color: c, roughness: 0.22, metalness: 0.45 })), carParts: { glass: std({ color: 0x07090c, roughness: 0.05, metalness: 0.5 }), tyre: std({ color: 0x0c0c0d, roughness: 0.9 }), rim: std({ color: 0x9a9ca0, roughness: 0.3, metalness: 0.9 }), tail: std({ color: 0x500000, emissive: 0xff1010, emissiveIntensity: 1.8 }), lamp: std({ color: 0xffffff, emissive: 0xfff0d0, emissiveIntensity: 1.6 }) }, kerb: std({ color: 0x5c5d60, roughness: 0.75 }), asphaltDark: std({ color: 0x1c1e26, roughness: 0.7, metalness: 0.2 }),
       neon: NEON.map(c => std({ color: c, emissive: c, emissiveIntensity: 3, roughness: 0.4 })),
       pole: std({ map: ST.metalMap, roughnessMap: ST.metalRough, color: 0x6a6e78, roughness: 1, metalness: 0.8 }),
@@ -57,7 +57,7 @@ export default {
       drum: std({ map: drumMap, roughness: 0.7, metalness: 0.3 }),
       drone: std({ color: 0xf0f0f0, roughness: 0.5, metalness: 0.3 }), droneDark: std({ color: 0x2a2e3a, roughness: 0.5, metalness: 0.6 }), rotor: std({ color: 0x222222, transparent: true, opacity: 0.6 }),
       grate: std({ map: grate, roughness: 0.9, metalness: 0.4 }), steam: ctx.puffy(0x9aa0b4, 0.62),
-      trolley: std({ map: ST.metalMap, roughnessMap: ST.metalRough, color: 0xc0c4cc, roughness: 1, metalness: 0.9, wireframe: true }), trolleyBody: std({ color: 0xc0c4cc, transparent: true, opacity: 0.35, roughness: 0.5, metalness: 0.8 }),
+      trolley: std({ map: ST.metalMap, roughnessMap: ST.metalRough, color: 0xc0c4cc, roughness: 1, metalness: 0.9, wireframe: true }), trolleyBody: std({ color: 0xd8dee8, emissive: 0x8fa4c0, emissiveIntensity: 0.25, transparent: true, opacity: 0.78, roughness: 0.5, metalness: 0.2 }), trolleyGrip: std({ color: 0xff4030, emissive: 0xff3020, emissiveIntensity: 1.2, roughness: 0.5 }), // pale and trimmed in red: bare wire vanished against the road at night
       wheel: std({ color: 0x202020, roughness: 0.8 }),
       light: { red: std({ color: 0xff2020, emissive: 0xff2020, emissiveIntensity: 2 }), amber: std({ color: 0xffb020, emissive: 0xffb020, emissiveIntensity: 2 }), green: std({ color: 0x20ff60, emissive: 0x20ff60, emissiveIntensity: 2 }), off: std({ color: 0x202020, roughness: 0.6 }) },
       neonFrame: std({ color: 0xff3fb0, emissive: 0xff3fb0, emissiveIntensity: 1.6, roughness: 0.4 }),
@@ -98,13 +98,13 @@ export default {
     { speedFactor: 0.07, y: 0, z: -125, len: 260, makeLayer(ctx, M) { const g = ctx.prim.group(), rnd = ctx.rnd(7); let x = 0, i = 0; while (x < 246) { const w = 14 + rnd() * 16, h = 42 + rnd() * 52; const b = building(ctx, M, w, h, 16, i + 2); b.position.x = x + w / 2; g.add(b); x += w + rnd() * 10; i++; } return g; } },
   ],
   props: [
-    { count: 8, every: [12, 12], z: [-7.4, -7.4], make: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.box(12, 0.2, 3.6, M.concrete, 0, 0.1, 0), P.box(12, 0.24, 0.3, M.kerb, 0, 0.12, 1.9)); return g; } }, // pavement and kerb
-    { count: 5, every: [17, 32], z: [-4.5, -4.3], make: (ctx, M, i) => ctx.geo.car(ctx.prim, M.carParts, M.carBody[i % 2]) }, // parked cars
-    { count: 6, every: [16, 26], z: [-5.9, -5.9], make: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.cyl(0.08, 0.1, 5, M.pole, 0, 2.5, 0, 8), P.box(1.2, 0.12, 0.2, M.pole, 0.55, 5, 0), P.box(0.5, 0.14, 0.3, M.lamp, 1.1, 4.94, 0)); const pool = P.plane(8, 8, M.pool, 1.1, 0.03, 1.8); pool.rotation.x = -Math.PI / 2; g.add(pool); return g; } }, // street lamp and the light it throws on the wet road
-    { count: 3, every: [40, 80], z: [-6, -5.7], make: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.cyl(0.07, 0.09, 3.6, M.pole, 0, 1.8, 0, 8), P.box(0.4, 1.1, 0.35, M.droneDark, 0, 3.9, 0)); LAMPS = [M.light.red, M.light.amber, M.light.green];
+    { every: [20, 20], z: [-7.4, -7.4], shade: 0, make: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.box(20, 0.2, 3.6, M.concrete, 0, 0.1, 0), P.box(20, 0.24, 0.3, M.kerb, 0, 0.12, 1.9)); return g; } }, // pavement and kerb
+    { every: [17, 32], z: [-4.5, -4.3], make: (ctx, M, i) => ctx.geo.car(ctx.prim, M.carParts, M.carBody[i % 2]) }, // parked cars
+    { every: [16, 26], z: [-5.9, -5.9], shade: 0.2, make: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.cyl(0.08, 0.1, 5, M.pole, 0, 2.5, 0, 8), P.box(1.2, 0.12, 0.2, M.pole, 0.55, 5, 0), P.box(0.5, 0.14, 0.3, M.lamp, 1.1, 4.94, 0)); const pool = P.plane(8, 8, M.pool, 1.1, 0.03, 1.8); pool.rotation.x = -Math.PI / 2; g.add(pool); return g; } }, // street lamp and the light it throws on the wet road
+    { every: [40, 80], z: [-6, -5.7], shade: 0.2, make: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.cyl(0.07, 0.09, 3.6, M.pole, 0, 1.8, 0, 8), P.box(0.4, 1.1, 0.35, M.droneDark, 0, 3.9, 0)); LAMPS = [M.light.red, M.light.amber, M.light.green];
         for (let k = 0; k < 3; k++) { const o = P.sphere(0.11, M.light.off, 0, 4.25 - k * 0.35, 0.18, 8); o.castShadow = false; g.add(o); } const l = P.sphere(0.12, M.light.red, 0, 4.25, 0.185, 8); l.name = 'lit'; l.castShadow = false; g.add(l); return g; },
       update: (g, dt, t) => { const k = Math.floor((t + g.position.x * 0.01) / 2.2) % 3, l = g.getObjectByName('lit'); l.material = LAMPS[k]; l.position.y = 4.25 - k * 0.35; } }, // one lit lens moves between three dark ones
-    { count: 3, every: [30, 70], z: [-3.2, -2.2], make: (ctx, M) => { const { prim: P, THREE } = ctx, g = P.group(); g.add(P.box(1.2, 0.06, 0.8, M.grate, 0, 0.03, 0)); const s = ctx.geo.smoke(M.steam, 1.6, 2.6); void THREE; s.name = 'puff'; g.add(s); return g; },
+    { every: [30, 70], z: [-3.2, -2.2], shade: 0, make: (ctx, M) => { const { prim: P, THREE } = ctx, g = P.group(); g.add(P.box(1.2, 0.06, 0.8, M.grate, 0, 0.03, 0)); const s = ctx.geo.smoke(M.steam, 1.6, 2.6); void THREE; s.name = 'puff'; g.add(s); return g; },
       update: (g, dt, t) => { const p = g.getObjectByName('puff'); p.scale.y = 0.6 + 0.4 * Math.sin(t * 2 + g.position.x * 0.1); p.rotation.y += dt; } }, // steam grate
   ],
   particles: {
@@ -115,13 +115,13 @@ export default {
   obstacles: { // traffic cone · hydrant + post box · oil drums · delivery drone · manhole steam · runaway trolley
     small: { impact: 'plastic', makeMesh: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.box(0.9, 0.06, 0.9, M.cone, 0, 0.03, 0), P.cone(0.32, 0.95, M.cone, 0, 0.5, 0, 12), P.cyl(0.2, 0.25, 0.14, M.coneBand, 0, 0.62, 0, 12)); return g; } },
     tall: { impact: 'metal', makeMesh: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.cyl(0.24, 0.3, 0.9, M.hydrant, 0, 0.45, 0, 10), P.sphere(0.24, M.hydrant, 0, 0.9, 0, 10), P.cyl(0.1, 0.1, 0.5, M.hydrant, 0, 0.55, 0, 8).rotateX(Math.PI / 2), P.box(0.78, 0.62, 0.62, M.postbox, 0, 1.45, 0), P.cyl(0.36, 0.36, 0.22, M.postbox, 0, 1.79, 0, 12)); return g; } },
-    wide: { impact: 'metal', makeMesh: (ctx, M) => { const { prim: P } = ctx, g = P.group(); for (const x of [-0.8, 0, 0.8]) { g.add(P.cyl(0.38, 0.38, 1.2, M.drum, x, 0.6, 0, 24)); for (const y of [0.03, 0.42, 0.8, 1.17]) g.add(P.cyl(0.4, 0.4, 0.05, M.drum, x, y, 0, 24)); } return g; } },
+    wide: { impact: 'metal', makeMesh: (ctx, M) => { const { prim: P } = ctx, g = P.group(); for (const x of [-0.8, 0, 0.8]) { g.add(P.cyl(0.38, 0.38, 1.2, M.drum, x, 0.6, 0, 24)); for (const y of [0.03, 0.42, 0.8, 1.17]) g.add(P.cyl(0.4, 0.4, 0.05, M.drum, x, y, 0, 24)); g.add(P.cyl(0.386, 0.386, 0.2, M.coneBand, x, 0.61, 0, 24)); } return g; } },
     flyer: { impact: 'plastic', makeMesh: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.box(0.6, 0.34, 0.6, M.drone, 0, -0.05, 0), P.box(0.35, 0.3, 0.35, M.droneDark, 0, -0.32, 0), P.box(0.5, 0.1, 0.5, M.droneDark, 0, 0.16, 0));
       for (const [x, z] of [[-0.32, -0.32], [0.32, -0.32], [-0.32, 0.32], [0.32, 0.32]]) { g.add(P.box(0.45, 0.05, 0.05, M.droneDark, x / 2, 0.14, z / 2).rotateY(z * x > 0 ? -Math.PI / 4 : Math.PI / 4)); const r = P.cyl(0.18, 0.18, 0.03, M.rotor, x, 0.3, z, 10); r.name = 'spin'; r.userData.noOutline = true; g.add(r); }
       const eye = P.sphere(0.07, M.neon[0], 0, -0.1, 0.32, 8); eye.userData.noOutline = true; g.add(eye); return g; } },
     hazard: { impact: 'steam', makeMesh: (ctx, M) => { const { prim: P, THREE } = ctx, g = P.group(); g.add(P.cyl(0.6, 0.6, 0.12, M.grate, 0, 0.06, 0, 16), P.cyl(0.42, 0.42, 0.04, M.asphaltDark, 0, 0.14, 0, 16));
       const steam = ctx.geo.smoke(M.steam, 1.2, 1.9, 0.12); void THREE; steam.name = 'plume'; steam.userData.noOutline = true; g.add(steam); return g; } },
-    chaser: { impact: 'metal', makeMesh: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.box(1.0, 0.6, 0.6, M.trolleyBody, 0, 0.7, 0), P.box(1.02, 0.62, 0.62, M.trolley, 0, 0.7, 0), P.box(0.05, 0.5, 0.6, M.pole, 0.5, 0.85, 0));
+    chaser: { impact: 'metal', makeMesh: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.box(1.0, 0.6, 0.6, M.trolleyBody, 0, 0.7, 0), P.box(1.02, 0.62, 0.62, M.trolley, 0, 0.7, 0), P.box(0.05, 0.5, 0.6, M.pole, 0.5, 0.85, 0), P.box(0.08, 0.08, 0.64, M.trolleyGrip, 0.485, 1.06, 0), P.box(1.03, 0.07, 0.63, M.trolleyGrip, 0, 0.44, 0));
       for (const [x, z] of [[-0.4, -0.25], [0.4, -0.25], [-0.4, 0.25], [0.4, 0.25]]) { const w = P.cyl(0.11, 0.11, 0.08, M.wheel, x, 0.11, z, 10).rotateX(Math.PI / 2); w.name = 'roll'; w.userData.r = 0.11; g.add(w); }
       return g; } },
   },

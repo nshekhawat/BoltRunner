@@ -63,7 +63,8 @@
      },
      "course": "tall@144 small@262 tall@380 tall@498 tall@616 small@734 tall@852 small@970 tall@1088 small@1206 small@1324 tall@1442 small@1560 tall@1678 tall@1796 small@1914 tall@2032 small@2150 small@2268 small@2386",
      "score": 368,
-     "speed": 18
+     "speed": 18,
+     "work": 3.85
     },
     "city": {
      "worst": [],
@@ -112,7 +113,8 @@
      },
      "course": "tall@144 small@262 tall@380 tall@498 tall@616 small@734 tall@852 small@970 tall@1088 small@1206 small@1324 tall@1442 small@1560 tall@1678 tall@1796 small@1914 tall@2032 tall@2150 small@2268 small@2386",
      "score": 368,
-     "speed": 18
+     "speed": 18,
+     "work": 3.62
     },
     "jungle": {
      "worst": [],
@@ -161,7 +163,8 @@
      },
      "course": "tall@144 small@262 tall@380 tall@498 tall@616 small@734 tall@852 tall@970 small@1088 tall@1206 tall@1324 small@1442 tall@1560 small@1678 small@1796 tall@1914 small@2032 tall@2150 small@2268 small@2386",
      "score": 364,
-     "speed": 18
+     "speed": 18,
+     "work": 3.78
     },
     "frostpeak": {
      "worst": [],
@@ -210,7 +213,8 @@
      },
      "course": "tall@144 small@262 tall@380 tall@498 tall@616 small@734 tall@852 small@970 tall@1088 small@1206 small@1324 tall@1442 small@1560 tall@1678 tall@1796 small@1914 tall@2032 tall@2150 small@2268 small@2386",
      "score": 368,
-     "speed": 18
+     "speed": 18,
+     "work": 4.07
     },
     "journey": {
      "worst": [
@@ -338,7 +342,8 @@
      },
      "course": "tall@144 small@262 tall@380 tall@498 tall@616 small@734 tall@852 small@970 tall@1088 small@1206 small@1324 tall@1442 small@1560 tall@1678 tall@1796 small@1914 tall@2032 small@2150 small@2268 small@2386",
      "score": 368,
-     "speed": 18
+     "speed": 18,
+     "work": 0.99
     },
     "city": {
      "worst": [],
@@ -387,7 +392,8 @@
      },
      "course": "tall@144 small@262 tall@380 tall@498 tall@616 small@734 tall@852 small@970 tall@1088 small@1206 small@1324 tall@1442 small@1560 tall@1678 tall@1796 small@1914 tall@2032 tall@2150 small@2268 small@2386",
      "score": 368,
-     "speed": 18
+     "speed": 18,
+     "work": 0.92
     },
     "jungle": {
      "worst": [
@@ -442,7 +448,8 @@
      },
      "course": "tall@144 small@262 tall@380 tall@498 tall@616 small@734 tall@852 tall@970 small@1088 tall@1206 tall@1324 small@1442 tall@1560 small@1678 small@1796 tall@1914 small@2032 tall@2150 small@2268 small@2386",
      "score": 364,
-     "speed": 18
+     "speed": 18,
+     "work": 1.06
     },
     "frostpeak": {
      "worst": [],
@@ -491,7 +498,8 @@
      },
      "course": "tall@144 small@262 tall@380 tall@498 tall@616 small@734 tall@852 small@970 tall@1088 small@1206 small@1324 tall@1442 small@1560 tall@1678 tall@1796 small@1914 tall@2032 tall@2150 small@2268 small@2386",
      "score": 368,
-     "speed": 18
+     "speed": 18,
+     "work": 1.18
     },
     "journey": {
      "worst": [],
@@ -608,7 +616,8 @@
      },
      "course": "tall@144 small@262 tall@380 tall@498 tall@616 small@734 tall@852 small@970 tall@1088 small@1206 small@1324 tall@1442 small@1560 tall@1678 tall@1796 small@1914 tall@2032 small@2150 small@2268 small@2386",
      "score": 368,
-     "speed": 18
+     "speed": 18,
+     "work": 1.16
     },
     "city": {
      "worst": [],
@@ -657,7 +666,8 @@
      },
      "course": "tall@144 small@262 tall@380 tall@498 tall@616 small@734 tall@852 small@970 tall@1088 small@1206 small@1324 tall@1442 small@1560 tall@1678 tall@1796 small@1914 tall@2032 tall@2150 small@2268 small@2386",
      "score": 368,
-     "speed": 18
+     "speed": 18,
+     "work": 0.99
     },
     "jungle": {
      "worst": [],
@@ -706,7 +716,8 @@
      },
      "course": "tall@144 small@262 tall@380 tall@498 tall@616 small@734 tall@852 tall@970 small@1088 tall@1206 tall@1324 small@1442 tall@1560 small@1678 small@1796 tall@1914 small@2032 tall@2150 small@2268 small@2386",
      "score": 364,
-     "speed": 18
+     "speed": 18,
+     "work": 1.23
     },
     "frostpeak": {
      "worst": [],
@@ -755,7 +766,8 @@
      },
      "course": "tall@144 small@262 tall@380 tall@498 tall@616 small@734 tall@852 small@970 tall@1088 small@1206 small@1324 tall@1442 small@1560 tall@1678 tall@1796 small@1914 tall@2032 tall@2150 small@2268 small@2386",
      "score": 368,
-     "speed": 18
+     "speed": 18,
+     "work": 1.51
     },
     "journey": {
      "worst": [
@@ -821,5 +833,6 @@
    }
   }
  },
- "hardware": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"
+ "hardware": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "workNote": "work (ms per frame at full GPU clock) was added on 2026-12-28 from a second run of the same M0 build; every other number is the original run"
 }

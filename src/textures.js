@@ -1,6 +1,7 @@
 // Procedural texture helpers and the biome-independent materials (robot, particles). No image files anywhere.
 // Biome-specific textures live in src/biomes/*.js and are built through the ctx these helpers form.
 import * as THREE from 'three';
+import { CONFIG as C } from './config.js';
 import { TILE, WET, WET_GLSL, slowNoise } from './ground.js';
 
 // ---- High-Contrast Mode ----------------------------------------------------
@@ -11,6 +12,22 @@ HC.zero = { value: 0 };
 // ---- Atmosphere ------------------------------------------------------------
 // One set of uniforms shared by every scenery / obstacle / ground material (World writes them, nothing else does).
 export const ATM = { fogColor: { value: new THREE.Color() }, fogSun: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, density: { value: 0.008 }, time: { value: 0 }, scroll: { value: 0 }, noise: { value: null } };
+// ---- Soft shadows ----------------------------------------------------------
+// three reads its shadow map five times whatever the blur, and a wide edge breaks up into noise. Same disk of samples here, more of them on the big map (High).
+// The five outermost come first: where they agree, which is everywhere but inside an edge, the rest are skipped. Shadows fade out toward the rim of the map.
+{
+  const K = 'shadowmap_pars_fragment', src = THREE.ShaderChunk[K], from = src.indexOf('float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;'), tail = ') * 0.2;', to = src.indexOf(tail, from);
+  if (from < 0 || to < 0) console.error('shader hook missing: getShadow');
+  else THREE.ShaderChunk[K] = src.slice(0, from) + `float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, n = shadowMapSize.x > 1500.0 ? ${C.SHADOW_TAPS.toFixed(1)} : 5.0; vec2 arm = vec2( cos( phi ), sin( phi ) );
+				shadow = 0.0;
+				for ( float i = n - 0.5; i > 0.0; i -= 1.0 ) {
+					if ( i < n - 5.0 && ( shadow == 0.0 || shadow == 5.0 ) ) { shadow *= n * 0.2; break; }
+					shadow += texture( shadowMap, vec3( shadowCoord.xy + arm * radius * sqrt( i / n ), shadowCoord.z ) );
+					arm = vec2( -0.7373688 * arm.x - 0.6754903 * arm.y, 0.6754903 * arm.x - 0.7373688 * arm.y ); // turned by the golden angle
+				}
+				vec2 rim = min( shadowCoord.xy, 1.0 - shadowCoord.xy );
+				shadow = mix( 1.0, shadow / n, smoothstep( 0.0, 0.08, min( rim.x, rim.y ) ) );` + src.slice(to + tail.length);
+}
 const HC_GLSL = sharp => `
   vec3 hcLum = vec3(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)));
   gl_FragColor.rgb = mix(gl_FragColor.rgb, hcLum, uDesat);
@@ -42,10 +59,12 @@ const GROUND_PARS = `uniform sampler2D uNoise; uniform float uScroll, uMirror, u
 const GROUND_MAPS = lane => `
   vec2 gU = vec2((vWPos.x + uScroll) / ${TILE.toFixed(1)}, 3.0 - vWPos.z / ${TILE.toFixed(1)}); vec4 gSlow = texture2D(uNoise, gU * 0.05), gMid = texture2D(uNoise, gU * 0.25 + 0.13); float gCut = groundCut(gMid);
   ${lane ? 'vec2 gA = vec2(gU.x, 0.5 + (uLane.x - vWPos.z) / uLane.y + laneShift(gSlow, gMid)), gB = laneTurn(gA, uLane.zw);' : 'vec2 gA = groundLay(gU), gB = groundTurn(gU);'}
-  vec4 gC = mix(texture2D(map, gA), texture2D(map, gB), gCut), gP = mix(texture2D(roughnessMap, gA), texture2D(roughnessMap, gB), gCut); // gP: r = occlusion, g = dry roughness, b = height
-  vec3 gN = texture2D(normalMap, gA).xyz * 2.0 - 1.0, gM = texture2D(normalMap, gB).xyz * 2.0 - 1.0; gN = mix(${lane ? 'gN, vec3(gM.x, -gM.y, gM.z)' : 'vec3(0.8 * gN.x + 0.6 * gN.y, 0.8 * gN.y - 0.6 * gN.x, gN.z), vec3(0.8 * gM.x - 0.6 * gM.y, 0.6 * gM.x + 0.8 * gM.y, gM.z)'}, gCut); // each cut's bumps turned back into the world's axes
+  vec4 gC = vec4(0.0), gP = gC; vec3 gN = vec3(0.0), gM = gN;                               // gP: r = occlusion, g = dry roughness, b = height
+  if (gCut < 1.0) { gC = texture2D(map, gA); gP = texture2D(roughnessMap, gA); gN = texture2D(normalMap, gA).xyz * 2.0 - 1.0; } // over about half of the ground one cut hides the other completely, and that one is not read at all
+  if (gCut > 0.0) { gC = mix(gC, texture2D(map, gB), gCut); gP = mix(gP, texture2D(roughnessMap, gB), gCut); gM = texture2D(normalMap, gB).xyz * 2.0 - 1.0; } // (on the border of a branch a pixel may pick a wrong mip level, with almost no weight)
+  gN = mix(${lane ? 'gN, vec3(gM.x, -gM.y, gM.z)' : 'vec3(0.8 * gN.x + 0.6 * gN.y, 0.8 * gN.y - 0.6 * gN.x, gN.z), vec3(0.8 * gM.x - 0.6 * gM.y, 0.6 * gM.x + 0.8 * gM.y, gM.z)'}, gCut); // each cut's bumps turned back into the world's axes
   float gRegion = groundRegion(gSlow, gMid), gWet = groundWet(gRegion, gP.b, uLevels), gDamp = smoothstep(0.0, 0.24, mix(uLevels.x, uLevels.y, gRegion) + 0.17 - gP.b), gNear = smoothstep(-5.2, -2.4, vWPos.z);
-  vec4 gFine = texture2D(uNoise, vec2(3.3 * gU.x - 4.4 * gU.y, 4.4 * gU.x + 3.3 * gU.y)); gN.xy += (gFine.rg - 0.5) * 0.7; gC.rgb *= 0.78 + 0.44 * gFine.g; // a third, fine octave: crisp grain at the player's feet, gone with distance
+  vec4 gFine = texture2D(uNoise, vec2(3.3 * gU.x - 4.4 * gU.y, 4.4 * gU.x + 3.3 * gU.y)); float gClose = smoothstep(24.0, 9.0, distance(vWPos, cameraPosition)); gN.xy += (gFine.rg - 0.5) * 0.7 * gClose; gC.rgb *= 1.0 + (0.44 * gFine.g - 0.22) * gClose; // a third, fine octave: crisp grain at the player's feet. It repeats every 1.8 u, so it must be gone before a low sun can draw it as a grid
   float gShine = uMirror > 0.0 ? gWet * (1.0 - 0.88 * gNear) : gWet;                      // a mirroring street stays matte where the game is played: no glare under obstacles
   gC.rgb *= 0.62 + 0.76 * mix(gSlow.r, gMid.r, 0.35);
   diffuseColor.rgb *= mix(gC.rgb * (1.0 - uDamp * gDamp), gC.rgb * uWetTint * 2.0, gShine); ${lane ? 'diffuseColor.a *= gC.a;' : ''}`;
@@ -75,6 +94,10 @@ function patch(shader, material, kind) {
         objectNormal = normalize(vec3(rH - relief(rP + vec2(1.0, 0.0)), relief(rP + vec2(0.0, 1.0)) - rH, 1.0));`);
       v = put(v, '#include <begin_vertex>', '\n transformed.z += rH;');
     }
+    v = put(v, '#include <shadowmap_vertex>', `
+      #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+        vDirectionalShadowCoord[0] = directionalShadowMatrix[0] * worldPosition; // the ground casts nothing, so it needs no normal bias: under a low sun that would push every shadow half a unit away from its object
+      #endif`);
     f = put(f, 'void main() {', GROUND_PARS, false);
     f = put(f, '#include <map_fragment>', GROUND_MAPS(lane)).replace('#include <map_fragment>', '');
     f = put(f, '#include <roughnessmap_fragment>', '\n float roughnessFactor = mix(mix(gP.g, 0.5, gDamp * 0.7), 0.08, gShine);').replace('#include <roughnessmap_fragment>', '');
@@ -90,10 +113,13 @@ function patch(shader, material, kind) {
   }
   f = f.replace('#include <fog_fragment>', '');
   f = f.replace('#include <tonemapping_fragment>', FOG_GLSL);
-  f = put(f, '#include <premultiplied_alpha_fragment>', HC_GLSL(kind === 'obstacle'));
+  f = put(f, '#include <premultiplied_alpha_fragment>', HC_GLSL(kind === 'obstacle') + (kind !== 'decal' ? '' : `
+  #ifdef TONE_MAPPING
+    gl_FragColor.a = 1.0 - pow(1.0 - gl_FragColor.a, 0.4545); // Medium blends finished colours, High blends light: the same darkening on both
+  #endif`));
   shader.vertexShader = v; shader.fragmentShader = f;
 }
-// kind: 'scenery' | 'obstacle' | 'ground' | 'lane'. userData.wind = sway amplitude (needs uv.y = 0 at the root), userData.ground = { relief, levels, damp, wetTint, mirror, width }.
+// kind: 'scenery' | 'obstacle' | 'ground' | 'lane' | 'decal' (occlusion: a dark patch on the ground). userData.wind = sway amplitude (needs uv.y = 0 at the root), userData.ground = { relief, levels, damp, wetTint, mirror, width }.
 export function injectHC(material, kind = 'scenery') {
   if (material.isShaderMaterial || material.isSpriteMaterial || material.userData.hc) return material;
   material.userData.hc = kind; material.onBeforeCompile = s => patch(s, material, kind);
@@ -157,10 +183,11 @@ export function makeSharedMaterials() {
   const puff = canvasTexture(64, (x, y, u, v) => { const d = Math.hypot(u - 0.5, v - 0.5) * 2, n = cA[(y * 4) * 256 + x * 4]; return [255, 255, 255, clamp255(Math.max(0, 1 - d) * Math.min(1, n * 1.7) * 255)]; }, { clamp: true });
   const shaft = canvasTexture(64, (x, y, u, v) => { const a = Math.sin(u * Math.PI) ** 2 * (1 - v) * v * 4; return [255, 240, 200, clamp255(a * 255)]; }, { clamp: true });
   const disc = canvasTexture(64, (x, y, u, v) => { const d = Math.hypot(u - 0.5, v - 0.5) * 2, a = d < 0.7 ? 1 : Math.max(0, 1 - (d - 0.7) / 0.3); return [255, 255, 255, clamp255(a * a * 255)]; }, { clamp: true }); // halo plate: solid centre, soft rim
+  const shade = canvasTexture(64, (x, y, u, v) => { const d = Math.cbrt(Math.abs(u * 2.05 - 1.025) ** 3 + Math.abs(v * 2.05 - 1.025) ** 3), a = 1 - smooth(Math.min(1, Math.max(0, (d - 0.2) / 0.8))); return [255, 255, 255, clamp255(a * 255)]; }, { srgb: false, clamp: true }); // occlusion decals: nearly black in the middle, which shows only under raised things such as cars, and still dark at the edge of whatever stands on it
   const dot = canvasTexture(32, (x, y, u, v) => { const d = Math.hypot(u - 0.5, v - 0.5) * 2, a = Math.max(0, 1 - d); return [255, 255, 255, clamp255(a * a * 255)]; });
   const streakTex = canvasTexture(32, (x, y, u, v) => { const a = Math.max(0, 1 - Math.abs(u - 0.5) * 6) * Math.sin(v * Math.PI); return [255, 255, 255, clamp255(a * 255)]; });
   return {
-    textures: { noise, smoke, puff, shaft, dot, disc, streak: streakTex, metalMap, metalRough, metalNormal, paintRough, paintNormal },
+    textures: { noise, smoke, puff, shaft, dot, disc, shade, streak: streakTex, metalMap, metalRough, metalNormal, paintRough, paintNormal },
     paint, blobMap: dot, slow, // slow: the noise texture's two channels as numbers, for wetAt()
     robotMetal: std({ map: metalMap, roughnessMap: metalRough, normalMap: metalNormal, normalScale: new THREE.Vector2(0.12, 0.12), color: 0xdde2ea, roughness: 0.55, metalness: 0.95 }),
     robotAccent: std({ map: paint(255, 138, 61, 48), roughnessMap: paintRough, normalMap: paintNormal, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 1, metalness: 0.15 }),

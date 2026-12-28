@@ -40,7 +40,7 @@ const PICK = {
 };
 let palette = PALETTES.normal;
 export function setPalette(id) { palette = PALETTES[id] ?? PALETTES.normal; PICK.ring.emissive.setHex(palette.ring); PICK.ring.color.setHex(palette.ring); }
-const lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+const LIN = Float32Array.from({ length: 256 }, (_, c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }), BG = 44; // sRGB byte → light. BG: side of the block of pixels read behind the pickup, about as wide as its plate
 const complement = hex => { const c = new THREE.Color(hex), h = {}; c.getHSL(h); return c.setHSL((h.h + 0.5) % 1, Math.max(0.8, h.s), 0.62); };
 
 export class Obstacles {
@@ -55,7 +55,9 @@ export class Obstacles {
     this.haloMat = new THREE.SpriteMaterial({ map: shared.textures.disc, color: 0xffffff, transparent: true, depthTest: false, depthWrite: false, opacity: 1, fog: false });
     this.rimMat = new THREE.SpriteMaterial({ map: shared.textures.disc, color: 0xffffff, transparent: true, depthTest: false, depthWrite: false, opacity: 0.9, fog: false }); // complement-hue ring around the plate
     this.beamMat = new THREE.MeshBasicMaterial({ map: shared.textures.streak, color: 0xffffff, transparent: true, depthWrite: false, opacity: 0, fog: false, side: THREE.DoubleSide });
-    this.sceneL = 0.5; this.plateDark = true; this.plateTarget = new THREE.Color(); this._v2 = new THREE.Vector2(); this._v3 = new THREE.Vector3(); this._px = new Uint8Array(6 * 6 * 4);
+    this.sceneL = 0.5; this.plateDark = true; this.plateTarget = new THREE.Color(); this._v2 = new THREE.Vector2(); this._v3 = new THREE.Vector3(); this._px = new Uint8Array(BG * BG * 4); this._lum = new Float32Array(BG * BG);
+    // Occlusion under the obstacles: one draw for all of them, outside their groups, so it never counts toward an obstacle's size.
+    this.decals = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), injectHC(new THREE.MeshBasicMaterial({ map: shared.textures.shade, color: 0x000000, transparent: true, opacity: 0.9, depthWrite: false }), 'decal'), 24); this.decals.frustumCulled = false; this.decals.renderOrder = -2; this.decals.count = 0; this.decals.visible = false; this.decalsOn = true; scene.add(this.decals);
     this.pickups = [0, 1].map(() => this.buildPickup());
     for (const g of this.pickups) { g.visible = false; scene.add(g); }
     // Power-up orb: same recognition layer (plate, rim, beam, bob) with a coloured core and an icon; one instance so two never coexist.
@@ -135,15 +137,17 @@ export class Obstacles {
   // White is 6, not 1: the tone curve turns 1 into light grey (0.76), which cannot reach 4.5:1 there.
   setBackgroundLuminance(l) { this.sceneL = l; this.plateDark = l > 0.176; this.plateTarget.setScalar(this.plateDark ? 0 : 6); }
   applyPlate(dt) { this.haloMat.color.lerp(this.plateTarget, dt === 0 ? 1 : Math.min(1, dt * 3)); }
-  // Reads a 6×6 block of the freshly rendered frame at the lane ahead. Non-blocking: readPixels goes into a pixel-pack buffer and
+  // What most of the pixels behind the plate are like: a bright sky with a dark trunk across it is bright. The median, not the mean, because the plate has to suit more than half of them.
+  medianBackground() { const P = this._px, L = this._lum; for (let i = 0; i < L.length; i++) L[i] = 0.2126 * LIN[P[i * 4]] + 0.7152 * LIN[P[i * 4 + 1]] + 0.0722 * LIN[P[i * 4 + 2]]; L.sort(); return L[L.length >> 1]; }
+  // Reads a block of the freshly rendered frame at the lane ahead. Non-blocking: readPixels goes into a pixel-pack buffer and
   // pollBackground() collects it once the GPU fence signals, so the pipeline never stalls. Skipped when anything sits on the sample spot.
   measureBackground(renderer, camera) {
     const x = 11; for (const g of this.active) if (Math.abs(g.position.x - x) < 3) return;
     const gl = renderer.getContext(); if (this._fence) return; // previous read still in flight
     const size = renderer.getDrawingBufferSize(this._v2), v = this._v3.set(x, C.PICKUP_HEIGHT, 0).project(camera);
-    const cx = Math.round((v.x + 1) / 2 * size.x) - 3, cy = Math.round((v.y + 1) / 2 * size.y) - 3; if (cx < 0 || cy < 0) return;
+    const cx = Math.round((v.x + 1) / 2 * size.x) - BG / 2, cy = Math.round((v.y + 1) / 2 * size.y) - BG / 2; if (cx < 0 || cy < 0) return;
     this._pbo ??= gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this._pbo); gl.bufferData(gl.PIXEL_PACK_BUFFER, this._px.byteLength, gl.STREAM_READ);
-    gl.readPixels(cx, cy, 6, 6, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    gl.readPixels(cx, cy, BG, BG, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     this._fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   }
   pollBackground(renderer) {
@@ -151,16 +155,13 @@ export class Obstacles {
     if (gl.getSyncParameter(this._fence, gl.SYNC_STATUS) !== gl.SIGNALED) return;
     gl.deleteSync(this._fence); this._fence = null;
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this._pbo); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this._px); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    let sum = 0; for (let i = 0; i < 36; i++) sum += 0.2126 * lin(this._px[i * 4]) + 0.7152 * lin(this._px[i * 4 + 1]) + 0.0722 * lin(this._px[i * 4 + 2]);
-    this.setBackgroundLuminance(sum / 36);
+    this.setBackgroundLuminance(this.medianBackground());
   }
   // Synchronous variant for the contrast test harness.
   measureBackgroundSync(renderer, camera) {
     const gl = renderer.getContext(), size = renderer.getDrawingBufferSize(this._v2), v = this._v3.set(11, C.PICKUP_HEIGHT, 0).project(camera);
-    const cx = Math.round((v.x + 1) / 2 * size.x) - 3, cy = Math.round((v.y + 1) / 2 * size.y) - 3;
-    gl.readPixels(cx, cy, 6, 6, gl.RGBA, gl.UNSIGNED_BYTE, this._px); let sum = 0;
-    for (let i = 0; i < 36; i++) sum += 0.2126 * lin(this._px[i * 4]) + 0.7152 * lin(this._px[i * 4 + 1]) + 0.0722 * lin(this._px[i * 4 + 2]);
-    this.setBackgroundLuminance(sum / 36);
+    const cx = Math.round((v.x + 1) / 2 * size.x) - BG / 2, cy = Math.round((v.y + 1) / 2 * size.y) - BG / 2;
+    gl.readPixels(cx, cy, BG, BG, gl.RGBA, gl.UNSIGNED_BYTE, this._px); this.setBackgroundLuminance(this.medianBackground());
   }
   // Journey: no spawns while a gateway is on the lane.
   hold(v, exitX) { this.holding = v; if (!v && exitX !== undefined) { this.spawner.last = { x: exitX, mult: 1, action: 'run' }; this.spawner.cooldown = 0.3; } }
@@ -220,7 +221,7 @@ export class Obstacles {
   }
   // Per frame: interpolate mesh x between the previous and current tick, and run the cosmetic archetype animation with the frame dt.
   render(alpha, dt, speed) {
-    this.applyPlate(dt); let beamOn = false, beamTT = 0;
+    this.applyPlate(dt); let beamOn = false, beamTT = 0, nd = 0; const D = this.decals.instanceMatrix.array;
     for (let i = 0; i < this.active.length; i++) {
       const g = this.active[i], u = g.userData, d = u.def, a = u.anim, body = g.children[0];
       g.position.x = u.px + (u.x - u.px) * alpha; const t = u.t + alpha * (1 / C.TICK_RATE);
@@ -233,8 +234,10 @@ export class Obstacles {
       if (u.hit && !d.pickup && !d.telegraph) { // knocked away: a ballistic tumble with one damped bounce. Cosmetic; the hit is already resolved
         u.kt += dt; const k = u.kt, h = 6.5 * k - 13 * k * k, k2 = k - 0.5, h2 = 2.6 * k2 - 13 * k2 * k2; body.position.x = 10 * Math.min(k, 0.9) + 2 * Math.max(0, k - 0.9); body.position.y = (d.fly ?? 0) * Math.max(0, 1 - k) + (k < 0.5 ? h : Math.max(0, h2)); body.rotation.z = -Math.min(k, 0.7) * 6.2; }
       if (d.telegraph && a.plume) { const pl = a.plume; pl.visible = u.phase === 2; if (u.phase === 2) { pl.scale.y = Math.min(1, pl.scale.y + dt * 6); pl.rotation.y += dt * 3; } else pl.scale.y = 0.05; }
+      if (!d.pickup && d.fly === undefined && !u.hit && nd < 24) { const o = nd++ * 16; D[o] = d.width * 1.35 + 0.5; D[o + 5] = D[o + 15] = 1; D[o + 10] = 1.9; D[o + 12] = g.position.x; D[o + 13] = 0.02; }
       if (C.DEBUG_HITBOXES !== u.dbgOn) { u.dbgOn = C.DEBUG_HITBOXES; for (const m of u.dbg) { m.visible = C.DEBUG_HITBOXES; m.scale.set(this.hitboxScale, this.hitboxScale, 1); } }
     }
     this.beamMat.opacity = THREE.MathUtils.lerp(this.beamMat.opacity, beamOn ? 0.55 : 0, Math.min(1, dt * 4)); void beamTT;
+    this.decals.count = nd; this.decals.visible = this.decalsOn && nd > 0; if (nd) this.decals.instanceMatrix.needsUpdate = true;
   }
 }

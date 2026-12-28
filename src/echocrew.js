@@ -20,7 +20,7 @@ export class EchoCrew {
   constructor(scene, shared) {
     this.root = new THREE.Group(); this.root.visible = false; scene.add(this.root); this.meshes = []; this.enabled = true;
     this.mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: { fade: { value: 0 }, time: { value: 0 } }, transparent: true });
-    this.robots = [0, 1, 2].map(k => { const r = Robot.ghost(shared); r.group.position.set(0, 0, -1.5 - k * 1.15); return r; }); // never in the scene: they only pose the joints
+    this.robots = [0, 1, 2].map(k => { const r = Robot.ghost(shared, false); r.group.position.set(0, 0, -1.5 - k * 1.15); return r; }); // never in the scene: they only pose the joints
     this.states = this.robots.map(() => ({ mode: 'run', y: 0, vy: 0, speed: 0, hitFlash: 0, airtime: 0, grounded: true }));
     const g = new THREE.PlaneGeometry(1, 0.22); g.rotateX(-Math.PI / 2);
     this.marks = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.9, depthWrite: false }), MARKS); this.marks.frustumCulled = false; this.marks.count = 0; this.root.add(this.marks);

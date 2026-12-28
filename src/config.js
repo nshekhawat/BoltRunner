@@ -85,6 +85,13 @@ export const CONFIG = {
 
   GROUND_SIZE: 512,                  // px per 10 u of ground (High and Medium; Low uses half).
 
+  // ---- Shadows (High and Medium) --------------------------------------------
+  SHADOW_MIN_ELEV: 0.2,              // rad. The key light never drops below this, so a shadow is at most five times as long as its object is tall.
+  SHADOW_AT: [12, 0, -3], SHADOW_HALF: 26, // u. The shadow map covers a square of this half-width, seen from the sun, centred on this point.
+  SHADOW_SIZE: { high: 2048, medium: 1024 }, // px
+  SHADOW_TAPS: 16,                   // samples inside a soft edge on High (Medium keeps three's five).
+  SHADOW_BLUR: 0.11,                 // u. Radius of the soft edge across the light. On the ground a low sun stretches it, as it does in reality.
+
   // ---- Performance ---------------------------------------------------------
   MAX_PIXEL_RATIO: 2, MOBILE_PIXEL_RATIO: 1.5, // caps; phones/tablets get the lower one (fill-rate is the bottleneck there)
   // Adaptive quality thresholds (dropped-frame ratio, cooldowns, render-scale steps) live in src/quality.js next to the policy.

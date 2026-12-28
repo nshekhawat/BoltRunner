@@ -21,7 +21,7 @@ export const SCHEMA = {
   ground: { surface: 'object', bump: 'number', levels: 'array', field: 'function' }, // field, bump, levels: see ground.js. surface: relief (u), gain (brightness), damp (how much darker damp ground is, 0–1), wetTint, mirror
   lane: { width: 'number', bump: 'number', levels: 'array', field: 'function' }, // optional turn, see WET in ground.js
   parallax: [{ makeLayer: 'function', speedFactor: 'number', y: 'number', z: 'number', len: 'number' }, 3],
-  props: [{ make: 'function', every: 'array', z: 'array', count: 'number' }, 0],
+  props: [{ make: 'function', every: 'array', z: 'array' }, 0], // every: gap range along the track, z: depth range. Optional: scale range, cover (ground cover: not on Low), shade (height of the dark patch beneath, 0 = none), update(group, dt, time) for named parts
   particles: { ambient: [AMBIENT, 0], impact: { colors: 'array', n: 'number', speed: 'number', gravity: 'number', life: 'number' }, trail: { colors: 'array' } },
   obstacles: { small: OBSTACLE, tall: OBSTACLE, wide: OBSTACLE, flyer: OBSTACLE, hazard: OBSTACLE, chaser: OBSTACLE },
   pickup: { makePickupShell: 'function' },

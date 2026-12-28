@@ -21,7 +21,7 @@ export const ATM = { fogColor: { value: new THREE.Color() }, fogSun: { value: ne
   else THREE.ShaderChunk[K] = src.slice(0, from) + `float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, n = shadowMapSize.x > 1500.0 ? ${C.SHADOW_TAPS.toFixed(1)} : 5.0; vec2 arm = vec2( cos( phi ), sin( phi ) );
 				shadow = 0.0;
 				for ( float i = n - 0.5; i > 0.0; i -= 1.0 ) {
-					if ( i < n - 5.0 && ( shadow == 0.0 || shadow == 5.0 ) ) { shadow *= n * 0.2; break; }
+					if ( i == n - 5.5 && ( shadow == 0.0 || shadow == 5.0 ) ) { shadow *= n * 0.2; break; } // once, after the fifth: later sums can be 5 as well
 					shadow += texture( shadowMap, vec3( shadowCoord.xy + arm * radius * sqrt( i / n ), shadowCoord.z ) );
 					arm = vec2( -0.7373688 * arm.x - 0.6754903 * arm.y, 0.6754903 * arm.x - 0.7373688 * arm.y ); // turned by the golden angle
 				}
@@ -94,7 +94,7 @@ function patch(shader, material, kind) {
     #endif
     vWPos = (modelMatrix * wP).xyz;`);
   if (wind) v = put(v, '#include <begin_vertex>', `
-    { vec3 w0 = (modelMatrix * vec4(position, 1.0)).xyz; transformed.x += ${wind.toFixed(3)} * uv.y * (sin(uTime * 1.9 + w0.z * 0.7 + position.x * 0.35) + 0.5 * sin(uTime * 4.3 + position.x * 1.7)); }`);
+    { vec3 w0 = (modelMatrix * vec4(position, 1.0)).xyz; transformed.x += ${wind.toFixed(3)} * uv.y * (sin(uTime * 1.9 + w0.z * 0.7 + position.x * 0.314159) + 0.5 * sin(uTime * 4.3 + position.x * 1.570796)); }`); // whole waves in 20 u: every strip of scenery repeats after a multiple of that, so no leaf jumps when one wraps
   if (wind) f = put(f, '#include <normal_fragment_begin>', '\n normal = normalize(vNormal); nonPerturbedNormal = normal;'); // cards carry hand-set volume normals: never flip them on back faces
   if (lit && !ground && kind !== 'water') f = put(f, '#include <opaque_fragment>', `
     outgoingLight = mix(outgoingLight * mix(0.42, 1.0, smoothstep(-0.05, 0.7, abs(vWPos.y))), outgoingLight, clamp(dot(totalEmissiveRadiance, vec3(1.0)), 0.0, 1.0));\n`, false); // contact occlusion: things darken where they meet the ground

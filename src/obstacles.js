@@ -56,7 +56,7 @@ export class Obstacles {
     this.haloMat = new THREE.SpriteMaterial({ map: shared.textures.disc, color: 0xffffff, transparent: true, depthTest: false, depthWrite: false, opacity: 1, fog: false });
     this.rimMat = new THREE.SpriteMaterial({ map: shared.textures.disc, color: 0xffffff, transparent: true, depthTest: false, depthWrite: false, opacity: 0.9, fog: false }); // complement-hue ring around the plate
     this.asDrawnMat = new THREE.SpriteMaterial({ map: shared.textures.disc, alphaTest: 0.5, transparent: true, colorWrite: false, depthFunc: THREE.AlwaysDepth, polygonOffset: true, polygonOffsetUnits: -(2 ** 25), fog: false }); this.asDrawnMat.visible = false; // High only: writes depth 0 over the plate, which nothing else has. It tells the last pass to leave these pixels as they are: any light on top would break the 4.5:1
-    this.beamMat = new THREE.MeshBasicMaterial({ map: shared.textures.streak, color: 0xffffff, transparent: true, depthWrite: false, opacity: 0, fog: false, side: THREE.DoubleSide });
+    this.beamMat = new THREE.MeshBasicMaterial({ map: shared.textures.streak, color: 0xffffff, transparent: true, depthWrite: false, opacity: 0, fog: false, side: THREE.DoubleSide, forceSinglePass: true });
     this.sceneL = 0.5; this.plateDark = true; this.plateTarget = new THREE.Color(); this._v2 = new THREE.Vector2(); this._v3 = new THREE.Vector3(); this._px = new Uint8Array(BG * BG * 4); this._lum = new Float32Array(BG * BG);
     // Occlusion under the obstacles: one draw for all of them, outside their groups, so it never counts toward an obstacle's size.
     this.decals = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), injectHC(new THREE.MeshBasicMaterial({ map: shared.textures.shade, color: 0x000000, transparent: true, opacity: 0.9, depthWrite: false }), 'decal'), 24); this.decals.frustumCulled = false; this.decals.renderOrder = -2; this.decals.count = 0; this.decals.visible = false; this.decalsOn = true; scene.add(this.decals);
@@ -67,7 +67,7 @@ export class Obstacles {
     for (const k of Object.values(this.powerKinds)) { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.font = '48px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(k.icon, 32, 36); k.tex = new THREE.CanvasTexture(c); k.tex.colorSpace = THREE.SRGBColorSpace; }
     this.power = this.buildPickup(); this.power.userData.type = 'power'; this.power.userData.def = DEFS.power; this.power.visible = false; scene.add(this.power);
     const pc = this.power.getObjectByName('core'); pc.material = injectHC(PICK.core.clone(), 'obstacle'); pc.userData.own = true;
-    const icon = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false })); icon.scale.setScalar(0.62); icon.renderOrder = 14; icon.name = 'icon'; pc.add(icon);
+    const icon = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.powerKinds.shield.tex, transparent: true, depthTest: false, depthWrite: false })); icon.scale.setScalar(0.62); icon.renderOrder = 14; icon.name = 'icon'; pc.add(icon);
 
     this.reset();
   }
@@ -139,7 +139,7 @@ export class Obstacles {
   // Pure black or white plate: at the crossover luminance (~0.176) only the extremes reach 4.5:1, so the complement hue lives on the rim sprite and the beam.
   // White is 6, not 1: the tone curve turns 1 into light grey (0.76), which cannot reach 4.5:1 there.
   setBackgroundLuminance(l) { this.sceneL = l; this.plateDark = l > 0.176; this.plateTarget.setScalar(this.plateDark ? 0 : 6); }
-  applyPlate(dt) { this.haloMat.color.lerp(this.plateTarget, dt === 0 ? 1 : Math.min(1, dt * 3)); }
+  applyPlate(dt) { this.haloMat.color.lerp(this.plateTarget, dt === 0 ? 1 : Math.min(1, dt * 5)); } // from white to black enough in 0.8 s, of the 2 s that a pickup is announced ahead
   // What most of the pixels behind the plate are like: a bright sky with a dark trunk across it is bright. The median, not the mean, because the plate has to suit more than half of them.
   medianBackground() { const P = this._px, L = this._lum; for (let i = 0; i < L.length; i++) L[i] = 0.2126 * LIN[P[i * 4]] + 0.7152 * LIN[P[i * 4 + 1]] + 0.0722 * LIN[P[i * 4 + 2]]; L.sort(); return L[L.length >> 1]; }
   // Reads a block of the freshly rendered frame at the lane ahead. Non-blocking: readPixels goes into a pixel-pack buffer and
@@ -148,7 +148,7 @@ export class Obstacles {
     const x = 11; for (const g of this.active) if (Math.abs(g.position.x - x) < 3) return;
     const gl = renderer.getContext(); if (this._fence) return; // previous read still in flight
     const size = renderer.getDrawingBufferSize(this._v2), v = this._v3.set(x, C.PICKUP_HEIGHT, 0).project(camera);
-    const cx = Math.round((v.x + 1) / 2 * size.x) - BG / 2, cy = Math.round((v.y + 1) / 2 * size.y) - BG / 2; if (cx < 0 || cy < 0) return;
+    const cx = Math.round((v.x + 1) / 2 * size.x) - BG / 2, cy = Math.round((v.y + 1) / 2 * size.y) - BG / 2; if (cx < 0 || cy < 0 || cx + BG > size.x || cy + BG > size.y) return; // the select screen's camera looks elsewhere
     this._pbo ??= gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this._pbo); gl.bufferData(gl.PIXEL_PACK_BUFFER, this._px.byteLength, gl.STREAM_READ);
     gl.readPixels(cx, cy, BG, BG, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     this._fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -181,7 +181,7 @@ export class Obstacles {
     const u = g.userData; u.t = 0; u.passed = false; u.hit = false; u.phase = 0; u.beamOn = false; u.x = u.px = C.SPAWN_X; u.minClear = 1e9; u.kt = 0; { const b = g.children[0]; b.rotation.z = 0; b.position.x = 0; b.position.y = u.def.fly ?? (u.def.pickup ? C.PICKUP_HEIGHT : 0); }
     g.position.set(C.SPAWN_X, 0, 0); g.visible = true;
     if (type === 'pickup') this.beamMat.opacity = 0;
-    if (type === 'power') { const kinds = Object.keys(this.powerKinds), k = kinds[(this.spawner.rng() * kinds.length) | 0], K = this.powerKinds[k]; u.kind = k; const core = g.getObjectByName('core'); core.material.emissive.setHex(K.color); core.material.color.setHex(K.color); core.getObjectByName('icon').material.map = K.tex; core.getObjectByName('icon').material.needsUpdate = true; }
+    if (type === 'power') { const kinds = Object.keys(this.powerKinds), k = kinds[(this.spawner.rng() * kinds.length) | 0], K = this.powerKinds[k]; u.kind = k; const core = g.getObjectByName('core'); core.material.emissive.setHex(K.color); core.material.color.setHex(K.color); core.getObjectByName('icon').material.map = K.tex; }
     this.active.push(g); return g;
   }
 

@@ -161,6 +161,7 @@ export function makePost(renderer, scene, camera) {
     },
     // The far strips scroll slower than the ground, each at a pace of its own. layers: of a biome instance.
     scenery(layers) { const [a, b, c] = layers; view.back.value.set(a.def.z + 6, (a.def.z + b.def.z) / 2, (b.def.z + c.def.z) / 2); view.pace.value.set(a.par, b.par, c.par); },
+    free() { for (const t of [composer.renderTarget1, composer.renderTarget2, rays.target, paths.target, ...bloom.levels]) t.dispose(); }, // Medium and Low draw nothing here: at 1440 x 900 on a sharp screen that is 300 MB they get back. three makes the targets again when High draws
     warm() { renderer.initRenderTarget(composer.readBuffer); const s = rays.share; rays.share = 1; rays.render(renderer, null, composer.readBuffer); rays.share = s; const v = view.shift.value; view.shift.value = 1; paths.render(renderer); view.shift.value = v; renderer.setRenderTarget(null); }, // both programs must exist before the sun first comes into the picture and the run begins. They read the scene's depth: a depth texture that is read before its target exists can never be drawn into
   };
 }

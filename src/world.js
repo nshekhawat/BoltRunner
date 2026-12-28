@@ -7,8 +7,8 @@ import { HC, ATM } from './textures.js';
 import { PERIOD, BAND_X, fordGap } from './ground.js';
 import { AIR } from './light.js';
 
-const COLOR_KEYS = ['top', 'horizon', 'fog', 'sun', 'hemiSky', 'hemiGround', 'cloud'], NUM_KEYS = [...Object.keys(PHASE).filter(k => !COLOR_KEYS.includes(k)), 'aurora', 'cover', 'lamps', 'sunAz']; // aurora, cover (cloud amount) and lamps (light cones, 0 by day to 1 at night) are optional in presets (default 0)
-const toState = (p, az) => { const s = {}; for (const k of COLOR_KEYS) s[k] = new THREE.Color(p[k]); for (const k of NUM_KEYS) s[k] = p[k] ?? 0; s.sunAz = p.sunAz ?? az ?? -0.8; return s; }; // also clones a state. az: the world's own sun azimuth, for presets that do not set one
+const COLOR_KEYS = ['top', 'horizon', 'fog', 'sun', 'hemiSky', 'hemiGround', 'cloud'], NUM_KEYS = [...Object.keys(PHASE).filter(k => !COLOR_KEYS.includes(k)), 'aurora', 'cover', 'lamps', 'sunAz', 'key']; // aurora, cover (cloud amount) and lamps (light cones, 0 by day to 1 at night) are optional in presets (default 0). key: how high the key light stands
+const toState = (p, az) => { const s = {}; for (const k of COLOR_KEYS) s[k] = new THREE.Color(p[k]); for (const k of NUM_KEYS) s[k] = p[k] ?? 0; s.sunAz = p.sunAz ?? az ?? -0.8; s.key = p.key ?? (p.elev < 0 ? 0.75 : Math.max(C.SHADOW_MIN_ELEV, p.elev)); return s; }; // also clones a state. az: the world's own sun azimuth, for presets that do not set one. After sunset the key light is a high moon; key blends like the rest, so it climbs there instead of jumping
 const preset = (def, i) => toState(def.dayNight[i], def.lighting.sunAz);
 
 const SKY_VERT = `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`;
@@ -59,8 +59,8 @@ const sunVector = (out, elev, az) => out.set(Math.cos(az) * Math.cos(elev), Math
 const SHADOW_AT = new THREE.Vector3(...C.SHADOW_AT), _c = new THREE.Color();
 
 export class World {
-  constructor(scene, shared, camera, flatSky = false) {
-    this.scene = scene; this.camera = camera; this.T = shared.textures; this.speed = 0; this.biome = null; this.air = 0; this.flatSky = flatSky; // flatSky: no ShaderMaterial (WebGPU evaluation) → background = horizon colour
+  constructor(renderer, scene, shared, camera, flatSky = false) {
+    this.renderer = renderer; this.scene = scene; this.camera = camera; this.T = shared.textures; this.speed = 0; this.biome = null; this.air = 0; this.envRT = this.nextSky = this.fader = null; this.laid = new Float32Array(6); this.level = 0; this.flatSky = flatSky; // flatSky: no ShaderMaterial (WebGPU evaluation) → background = horizon colour
     scene.fog = new THREE.FogExp2(0xd8c9a8, 0.0075);
     this.sun = new THREE.DirectionalLight(0xfff0d0, 2.6); this.sun.castShadow = true; this.sun.shadow.bias = -0.0003; this.sun.shadow.normalBias = 0.07;
     const H = C.SHADOW_HALF; Object.assign(this.sun.shadow.camera, { left: -H, right: H, top: H, bottom: -H, near: 1, far: 160 }).updateProjectionMatrix(); // deep: under a low sun, trees far ahead throw their shadow into view
@@ -85,8 +85,8 @@ export class World {
     this.biome = inst; this.scene.add(inst.root); this.placeProps();
     this.scene.fog.density = inst.def.lighting.fogDensity;
     const i = this.phaseIndex(); this.phase = i;
-    env ??= this.bakeEnvironment(pmrem, inst.def); if (env) { this.envRT?.dispose(); this.envRT = env; this.scene.environment = env.texture; } const target = preset(inst.def, i);
-    if (!this.cur || immediate) { this.cur = target; this.from = toState(target); this.to = toState(target); this.blend = 1; this.applyState(); }
+    this.pmrem ??= pmrem; const target = preset(inst.def, i), now = !this.cur || immediate; this.setSky(env ?? this.bakeEnvironment(pmrem, inst.def), !now);
+    if (now) { this.cur = target; this.from = toState(target); this.to = toState(target); this.blend = 1; this.applyState(); }
     else { this.from = toState(this.cur); this.to = target; this.blend = 0; }
   }
   // Image-based light baked from this world's own sky (no sun disc: the directional light already supplies it) over its own ground colour.
@@ -97,24 +97,41 @@ export class World {
     if (!this.envScene) { this.envU = skyUniforms(this.T.noise); this.envScene = new THREE.Scene(); this.envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.ShaderMaterial({ uniforms: this.envU, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false })));
       const panel = new THREE.BoxGeometry(9, 5, 0.5); this.envPanels = Array.from({ length: 6 }, (_, i) => { const m = new THREE.Mesh(panel, new THREE.MeshBasicMaterial()), a = i * 1.047 + 0.3; m.position.set(Math.cos(a) * 24, 4 + (i % 2) * 5, Math.sin(a) * 24); m.lookAt(0, 0, 0); this.envScene.add(m); return m; }); }
     const u = this.envU; this.fillSky(u, s); u.disc.value = 0; u.lower.value = 1; u.uDesat = HC.zero; u.ground.value.setHex(def.palette.ground).multiply(s.sun).multiplyScalar(0.12 + 0.24 * s.sunI * Math.sin(Math.max(C.SHADOW_MIN_ELEV, s.elev)));
-    this.envPanels.forEach((m, i) => { const g = def.envGlow; m.visible = !!g; if (g) m.material.color.setHex(g[i % g.length]).multiplyScalar(1.6); });
+    this.envPanels.forEach((m, i) => { const g = def.envGlow; m.scale.setScalar(g ? 1 : 0); if (g) m.material.color.setHex(g[i % g.length]).multiplyScalar(1.6); }); // shrunk, not hidden: their program exists from the first bake on
     return pmrem.fromScene(this.envScene, 0, 0.1, 100);
   }
-  fillSky(u, s) { u.top.value.copy(s.top); u.horizon.value.copy(s.horizon); u.sunColor.value.copy(s.sun); u.stars.value = s.stars; u.aurora.value = s.aurora; u.cover.value = s.cover; u.cloudColor.value.copy(s.cloud); u.fogTint.value.copy(s.fog); u.fogSun.value.copy(s.fog).lerp(s.sun, s.elev < 0 ? 0 : 0.7); sunVector(u.sunDir.value, s.elev, s.sunAz); }
+  // A baked sky takes the place of the one in use: at once, or little by little while the rest of the light blends (fadeSky).
+  setSky(env, fade = false) {
+    this.nextSky?.dispose(); this.nextSky = null; if (!env) return;
+    if (fade && this.envRT) { this.nextSky = env; this.laid.fill(0); } else { this.envRT?.dispose(); this.envRT = env; this.scene.environment = env.texture; }
+  }
+  // t: how far the light has come. A bake is a cube with a mip level for each roughness. Every frame lays the new sky over one level of the old one (six
+  // small draws), just thick enough for t, so the change is smooth for the price of one bake and the levels are never more than 0.1 s apart.
+  fadeSky(t) {
+    const k = this.level = (this.level + 1) % this.laid.length, was = this.laid[k]; this.laid[k] = t; this.laySky(this.nextSky.texture, k, (t - was) / (1 - was));
+    if (t === 1 && this.laid.every(x => x === 1)) this.setSky(null); // covered completely
+  }
+  laySky(sky, level, share) {
+    const R = this.renderer, auto = R.autoClear, target = this.envRT, size = target.width >> level, f = this.fader ??= { cube: new THREE.CubeCamera(1, 10, null), box: new THREE.Mesh(new THREE.BoxGeometry(5, 5, 5), new THREE.ShaderMaterial({ uniforms: { sky: { value: null }, level: { value: 0 }, share: { value: 0 } }, vertexShader: THREE.ShaderChunk.cube_vert, fragmentShader: 'uniform samplerCube sky; uniform float level, share; varying vec3 vWorldDirection; void main() { gl_FragColor = vec4(textureLod(sky, vWorldDirection, level).rgb, share); }', side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false })) }, u = f.box.material.uniforms;
+    u.sky.value = sky; u.level.value = level; u.share.value = share; f.cube.renderTarget = target; f.cube.activeMipmapLevel = level;
+    target.viewport.set(0, 0, size, size); R.autoClear = false; f.cube.update(R, f.box); R.autoClear = auto; target.viewport.set(0, 0, target.width, target.height); // three does not scale the viewport to the level
+  }
+  warm() { if (this.envRT) this.laySky(null, 0, 0); } // its program must exist before a run begins
+  fillSky(u, s) { u.top.value.copy(s.top); u.horizon.value.copy(s.horizon); u.sunColor.value.copy(s.sun); u.stars.value = s.stars; u.aurora.value = s.aurora; u.cover.value = s.cover; u.cloudColor.value.copy(s.cloud); u.fogTint.value.copy(s.fog); u.fogSun.value.copy(s.fog).lerp(s.sun, 0.7 * THREE.MathUtils.smoothstep(s.elev, -0.05, 0.05)); sunVector(u.sunDir.value, s.elev, s.sunAz); }
   phaseIndex(def = this.biome.def) { return (((this.cycle ?? 0) + this.phaseOffset + (this.startPhaseOverride ?? def.startPhase)) % 4 + 4) % 4; } // Journey pins the start phase so time of day flows across seams
   jumpToPhase(i) { this.phase = i; this.cur = preset(this.biome.def, i); this.from = toState(this.cur); this.to = toState(this.cur); this.blend = 1; this.applyState(); } // debug: no blend
   get phaseName() { return ['dawn', 'noon', 'dusk', 'night'][this.phase]; }
 
   setPhase(i) {
     if (i === this.phase) return;
-    this.phase = i; this.from = toState(this.cur); this.to = preset(this.biome.def, i); this.blend = 0;
+    this.phase = i; this.from = toState(this.cur); this.to = preset(this.biome.def, i); this.blend = 0; this.setSky(this.bakeEnvironment(this.pmrem, this.biome.def, i), true);
   }
 
   applyState() {
     const s = this.cur, u = this.skyU;
-    this.fillSky(u, s); const night = s.elev < 0;
+    this.fillSky(u, s);
     ATM.fogColor.value.copy(s.fog); ATM.fogSun.value.copy(u.fogSun.value); ATM.sunDir.value.copy(u.sunDir.value); ATM.density.value = this.scene.fog.density;
-    sunVector(this.sunRay, Math.max(C.SHADOW_MIN_ELEV, night ? 0.75 : s.elev), s.sunAz); this.sunSide.set(-Math.sin(s.sunAz), 0, -Math.cos(s.sunAz)); this.sunUp.crossVectors(this.sunRay, this.sunSide); this.placeSun(0);
+    sunVector(this.sunRay, s.key, s.sunAz); this.sunSide.set(-Math.sin(s.sunAz), 0, -Math.cos(s.sunAz)); this.sunUp.crossVectors(this.sunRay, this.sunSide); this.placeSun(0);
     this.scene.fog.color.copy(s.fog); if (this.flatSky) { this.sky.visible = false; (this.scene.background ??= new THREE.Color()).copy(s.horizon); } else this.scene.background = null;
     this.sun.color.copy(s.sun); this.sun.intensity = s.sunI; this.hemi.color.copy(s.hemiSky); this.hemi.groundColor.copy(s.hemiGround); this.hemi.intensity = s.hemiI;
     this.scene.environmentIntensity = s.env; this.eyeLight.intensity = s.eyeLight;
@@ -147,6 +164,7 @@ export class World {
       for (const k of COLOR_KEYS) this.cur[k].lerpColors(this.from[k], this.to[k], t); for (const k of NUM_KEYS) this.cur[k] = THREE.MathUtils.lerp(this.from[k], this.to[k], t);
       this.applyState();
     }
+    if (this.nextSky) this.fadeSky(THREE.MathUtils.smoothstep(this.blend, 0, 1));
     const dx = speed * dt;
     this.placeSun(dx); ATM.scroll.value = (ATM.scroll.value + dx) % PERIOD; ATM.time.value = this.time; // every scale the ground shader samples also repeats after PERIOD: no precision drift on long runs
     if (this.flatSky) for (const m of [B.groundMat, B.laneMat]) for (const t of [m.map, m.normalMap, m.roughnessMap]) t.offset.x = ATM.scroll.value / 10; // WebGPU runs none of the injected shaders: scroll the textures themselves
@@ -162,6 +180,6 @@ export class World {
       if (s.blink) A.pts.material.opacity = (s.opacity ?? 0.6) * (0.35 + 0.65 * Math.max(0, Math.sin(this.time * s.blink.rate + s.blink.phase)));
       A.pts.geometry.attributes.position.needsUpdate = true;
     }
-    this.sky.position.copy(this.camera.position); this.skyU.time.value = this.time;
+    this.skyU.time.value = this.time;
   }
 }

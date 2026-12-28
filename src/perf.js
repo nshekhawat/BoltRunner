@@ -14,13 +14,14 @@ export class Perf {
     this.counters = { obstacles: 0, particles: 0, pooled: 0, ticks: 0, scale: 1, tier: '', note: '' }; this.log = [];
     this.t0 = 0; this.cpu0 = 0; this.lastFrame = 0; this.recording = null;
     // GPU timer (EXT_disjoint_timer_query_webgl2): measures the GPU side of a frame when the browser exposes it; silently absent otherwise.
-    this.webgpu = !!renderer.isWebGPURenderer; const gl = this.gl = this.webgpu ? null : renderer.getContext(); this.ext = gl ? gl.getExtension('EXT_disjoint_timer_query_webgl2') : null; this.queries = []; this.gpuLast = 0;
+    this.webgpu = !!renderer.isWebGPURenderer; this.gl = this.webgpu ? null : renderer.getContext(); this.attach();
     // Panels
     this.panel = document.createElement('div'); this.panel.id = 'perf'; this.panel.hidden = true; this.panel.innerHTML = '<div class="txt"></div><canvas width="240" height="48"></canvas>';
     this.info = document.createElement('pre'); this.info.id = 'perfinfo'; this.info.hidden = true;
     document.body.append(this.panel, this.info); this.txt = this.panel.querySelector('.txt'); this.gfx = this.panel.querySelector('canvas').getContext('2d');
     this.lastTxt = ''; this.acc = 0; this.frames = 0; this.fps = 0; this._w = { frameP95: 0, frameP50: 0, cpuP95: 0, gpuP95: 0, n: 0 };
   }
+  attach() { this.ext = this.gl?.getExtension('EXT_disjoint_timer_query_webgl2') ?? null; this.queries = []; this.gpuLast = 0; } // again after the browser has taken the GPU away and given it back
   toggle() { this.panel.hidden = !this.panel.hidden; }
   // ---- Press-to-pixel latency probe (?latency=1): on a press, a white corner quad is drawn in the very next rendered frame and the
   // input-event → render-submit delta is logged (with the number of frames in between). Budget: under 2 frames.

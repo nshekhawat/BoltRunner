@@ -1,6 +1,6 @@
 // Tileable value-noise fBm: the heavy part of every procedural texture. Pure (no DOM, no three), so the same module runs in a Worker.
 // Main thread: getNoise() serves from a cache that a Worker fills ahead of time (prefetch), or computes synchronously on a miss.
-// The list of fields a biome needs is learned on its first build (recorded per biome id, persisted by the caller) and replayed later.
+// Which fields each world reads is known from the start (store.js); every build notes what it did read, and the caller keeps that.
 const hash = (x, y, seed) => { let h = (x * 374761393 + y * 668265263 + seed * 1442695041) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 export const smooth = t => t * t * (3 - 2 * t);
 function valueNoiseWrapped(x, y, wx, wy, seed) {
@@ -31,11 +31,15 @@ const cache = new Map(); let recording = null, worker = null, pending = new Map(
 export function getNoise(size, opts) {
   const k = noiseKey(size, opts); if (recording && !recording.includes(k)) recording.push(k);
   let h = cache.get(k); if (h) { stats.hits++; return h; }
-  stats.misses++; h = computeNoise(size, opts); cache.set(k, h); return h;
+  stats.misses++; h = computeNoise(size, opts); if (recording) cache.set(k, h); return h; // kept for the rest of a build, which drops it at its end
 }
 export const take = key => { const d = cache.get(key); cache.delete(key); return d; }; // anything else the Worker made ahead of time (ground.js): handed over once
-export function beginRecording() { recording = []; }
-export function endRecording() { const r = recording; recording = null; for (const k of cache.keys()) if (!k.startsWith('ground|')) cache.delete(k); return r; } // fields are only needed during a build; drop them after. Ground maps stay until their own world takes them
+// Runs a build step by step, notes which fields it reads and hands the list to done(). Two builds can be under way at once, so the notes are taken per step,
+// and at the end a build drops only its own fields: nobody needs them after it. Ground maps stay until their own world takes them.
+export function* noting(build, done) {
+  const keys = []; let r; for (;;) { recording = keys; try { r = build.next(); } finally { recording = null; } if (r.done) break; yield r.value; }
+  for (const k of keys) cache.delete(k); done(keys); return r.value;
+}
 function getWorker() {
   if (worker !== null) return worker;
   try { worker = new Worker(new URL('./noise-worker.js', import.meta.url), { type: 'module' }); worker.onmessage = e => { const { key, data } = e.data; cache.set(key, data); pending.get(key)?.(); pending.delete(key); stats.prefetched++; }; worker.onerror = () => { worker = false; for (const done of pending.values()) done(); pending.clear(); }; } // whoever waits goes on and computes it here

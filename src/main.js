@@ -52,14 +52,14 @@ await progress(10, 'Polishing the robot…');
 const firstWorld = params.get('biome') in BIOMES ? params.get('biome') : 'desert', groundSize = tier => tier === 'low' ? C.GROUND_SIZE / 2 : C.GROUND_SIZE;
 const firstSize = groundSize(TIERS.includes(params.get('q')) ? params.get('q') : TIERS.includes(store.settings?.quality) ? store.settings.quality : guessTier()), firstMaps = prefetchNoise([...(store.noise[firstWorld] ?? []), groundKey(firstWorld, firstSize)]);
 const shared = makeSharedMaterials(); shared.groundSize = firstSize;
-const world = new World(scene, shared, camera, WEBGPU), river = WEBGPU ? null : new River(renderer, scene, camera); // the river needs the injected shaders
+const world = new World(renderer, scene, shared, camera, WEBGPU), river = WEBGPU ? null : new River(renderer, scene, camera); // the river needs the injected shaders
 const game = new Game(scene, shared); game.crew.enabled = !WEBGPU; // echoes use a ShaderMaterial
 await progress(35, 'Painting the world…');
 let biome = null, bgOnce = false;
 let camDist = 1, quality = 'high', autoQuality = true, basePixelRatio = 1;
 // Swap the whole environment. Everything the old biome owned is disposed; renderer.info.memory must return to the same numbers.
 function applyBiome(next, prebuilt = null, deferDispose = false, env = null) {
-  const old = biome; world.setBiome(next, !old, pmrem, env); river?.setBiome(next.def); const oldGeos = game.setBiome(next, prebuilt); biome = next; bgOnce = true;
+  const old = biome; world.setBiome(next, !old, pmrem, env); river?.setBiome(next.def); const oldGeos = game.setBiome(next, prebuilt); biome = next; bgOnce = true; sharpen(next);
   if (!prebuilt) warmUp(); // sync path (startup, select screen, debug): compile + first-draw every program now, not on the first obstacle of the run
   if (old) { const gen = disposeBiomeChunked(old, oldGeos); if (deferDispose) { const step = () => { if (!gen.next().done) idle(step); }; idle(step); } else for (const _ of gen); }
   renderer.toneMappingExposure = next.def.lighting.exposure; // per-biome exposure; bloom threshold set below (High-Contrast overrides it)
@@ -70,10 +70,10 @@ const switchBiome = id => { const inst = applyBiome(buildBiomeSync(BIOMES[id], s
 const idle = fn => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 120 }) : setTimeout(fn, 0));
 // The noise fields the build needs (learned on the biome's first build, persisted) are computed in a Worker first, so every idle step is a few ms.
 async function prepareBiome(id, onProgress) {
-  await prefetchNoise([...(NOISE_LISTS[id] ?? store.noise[id] ?? []), groundKey(id, shared.groundSize)]);
-  return new Promise(res => { const gen = buildBiome(BIOMES[id], shared); let n = 0; const step = () => { const r = gen.next(); onProgress?.(Math.min(1, ++n / 12)); if (r.done) { rememberNoise(id); res(r.value); } else idle(step); }; idle(step); });
+  const size = shared.groundSize; await prefetchNoise([...(NOISE_LISTS[id] ?? store.noise[id] ?? []), groundKey(id, size)]);
+  return new Promise(res => { const gen = buildBiome(BIOMES[id], shared, size); let n = 0; const step = () => { const r = gen.next(); onProgress?.(Math.min(1, ++n / 12)); if (r.done) { rememberNoise(id); res(r.value); } else idle(step); }; idle(step); });
 }
-function rememberNoise(id) { const l = NOISE_LISTS[id]; if (l && JSON.stringify(store.noise[id]) !== JSON.stringify(l)) { store.noise[id] = l; save(); } }
+function rememberNoise(id) { const l = NOISE_LISTS[id]; for (const k of store.noise[id] ?? []) take(k); if (l && JSON.stringify(store.noise[id]) !== JSON.stringify(l)) { store.noise[id] = l; save(); } }
 const fx = new Particles(scene, shared.textures.dot);
 const spray = new Spray(scene, shared.textures.spray), sole = new THREE.Vector3();
 const journey = new Journey(scene, shared), chestBeam = new THREE.Group(); chestBeam.add(cone(beamMaterial(), [0, 0, 0], [0, -0.55, 8], 1.45, 0.05, 0xa8ecff, C.LAMP)); chestBeam.visible = false; game.robot.carry(chestBeam);
@@ -81,16 +81,24 @@ const bubble = new THREE.Mesh(new THREE.SphereGeometry(1.25, 24, 16), new THREE.
 // Programs compile on first draw (and the GPU process links them asynchronously, so even renderer.compile() leaves a stall for the first
 // real frame). Draw everything hidden once into a 4×4 target: every pooled obstacle, pickup, orb, bubble, ghost and the gateway.
 const warmTarget = new THREE.WebGLRenderTarget(4, 4), warmList = [];
+const inAir = B => [B.beams, B.shafts].filter(Boolean); // written in GLSL, like the river and the echoes: ?webgpu=1 goes without
 function warmUp() {
-  warmList.length = 0; for (const list of Object.values(game.obstacles.pools)) for (const g of list) warmList.push(g); warmList.push(...game.obstacles.pickups, game.obstacles.power, bubble, game.ghost.group, journey.gate, game.sparks.mesh, game.crew.root, game.crew.marks, ...game.crew.meshes, game.obstacles.decals, chestBeam); for (const m of [world.biome?.beams, world.biome?.shafts]) if (m && !WEBGPU) warmList.push(m); if (river) warmList.push(river.mesh);
+  warmList.length = 0; for (const list of Object.values(game.obstacles.pools)) for (const g of list) warmList.push(g); warmList.push(...game.obstacles.pickups, game.obstacles.power, bubble, game.ghost.group, journey.gate, game.sparks.mesh, game.obstacles.decals, world.sentinel); if (!WEBGPU) warmList.push(game.crew.root, game.crew.marks, ...game.crew.meshes, chestBeam, ...inAir(biome), river.mesh);
   const vis = warmList.map(g => g.visible); for (const g of warmList) { g.visible = true; g.traverse(o => { o.userData.fc = o.frustumCulled; o.frustumCulled = false; if (o.isInstancedMesh && !o.count) { o.count = 1; o.userData.none = true; } }); } // an empty instanced mesh would compile but never draw
-  const t0 = performance.now(); drawHidden(camera); river?.draw(world.sky, true); if (usesComposer()) post.warm();
+  const t0 = performance.now(); drawHidden(camera); river?.draw(world.sky, true); world.warm(); if (usesComposer()) post.warm();
   warmList.forEach((g, i) => { g.visible = vis[i]; g.traverse(o => { o.frustumCulled = o.userData.fc ?? true; if (o.userData.none) { o.count = 0; o.userData.none = false; } }); });
   perf.note(`warm-up ${(performance.now() - t0).toFixed(1)} ms, ${renderer.info.programs?.length ?? '-'} programs`);
 }
+// The browser can take the GPU away and give it back: the driver restarted, or the laptop woke up. three makes everything again that it can draw. Lost for
+// good are the baked sky, and with it all light from the surroundings, and a reading of the pickup's background that was under way.
+canvas.addEventListener('webglcontextrestored', () => {
+  perf.attach(); game.obstacles._fence = game.obstacles._pbo = null; game.needBg = true;
+  world.envRT = world.nextSky = null; world.setSky(world.bakeEnvironment(pmrem, biome.def, world.phase)); journey.forget(journeyHooks); relight(); warmUp(); // the old bakes went with the old context: nothing to free
+});
 function drawHidden(eye) { // screen programs differ from render-target ones
   if (usesComposer()) { renderer.setRenderTarget(warmTarget); renderer.render(scene, eye); renderer.setRenderTarget(null); }
   else { renderer.setScissorTest(true); renderer.setScissor(0, 0, 4, 4); renderer.render(scene, eye); renderer.setScissorTest(false); }
+  renderer.shadowMap.needsUpdate = true; // it holds the shadows of what was hidden now, and the river's reflection would use them
 }
 const audio = new AudioEngine();
 await progress(70, 'Bouncing light around…');
@@ -118,7 +126,7 @@ let plain = false, reduceMotion = false, flow = 0; // High-Contrast Mode; Reduce
 const lightAir = () => { world.air = WEBGPU || plain ? 0 : C.SHAFTS[quality] ?? 0; if (world.cur) world.applyState(); }; // light in the air: not on Low, not in High-Contrast Mode
 const usesComposer = () => quality === 'high' && !WEBGPU; // only High pays for the render-target chain; Medium and Low draw straight to the canvas with browser MSAA
 function draw(speed = flow) {
-  chestBeam.visible = AIR.lamps.value > 0.01; river?.draw(world.sky);
+  world.sky.position.copy(camera.position); chestBeam.visible = AIR.lamps.value > 0.01; river?.draw(world.sky); // with the shadows of the frame before
   if (!usesComposer()) { renderer.render(scene, camera); return; }
   camera.updateMatrixWorld(); post.light(world.skyU.sunDir.value, AIR.sun.value, world.air ? C.RAYS * world.cur.shafts : 0);
   post.move(plain || reduceMotion ? 0 : speed, world.time, game.crew.root.visible ? C.KEEP_SHARP.echo : game.ghost.group.visible ? C.KEEP_SHARP.ghost : 0); composer.render();
@@ -134,19 +142,31 @@ function setDetail(B = world.biome) {
   B.cover.visible = !low; if (B.shade) B.shade.visible = !low; game.obstacles.decalsOn = !low;
   if (B.groundMat.userData.ground?.mirror) B.groundMat.transparent = !low;
 }
+// Everything that decides which programs a tier draws with: where its picture goes, its shadows, and what Low leaves out.
+function wear(q) { quality = q; renderer.shadowMap.enabled = q !== 'low'; world.sun.castShadow = q in C.SHADOW_SIZE; setDetail(); }
+// Auto steps down in the middle of a run. Forty programs in one frame would stop the game for a quarter of a second, so they are linked beforehand:
+// a few at a time on idle time, while the game goes on with the tier it has.
+async function linkTier(q) {
+  const B = biome, P = renderer.info.programs, off = () => !qc.step || biome !== B;
+  const spread = async (list, job) => { while (list.length) { await idleSlot(); if (off()) return; const end = performance.now() + 3; do job(list.pop()); while (list.length && performance.now() < end); } };
+  await spread([...scene.children.filter(o => o !== B.root), ...B.root.children], part => { const was = quality; wear(q); try { compileFor(part); } finally { wear(was); } });
+  while (!off() && !P.every(p => p.isReady())) await idleSlot(); // not compileAsync's promise: the next frame puts the materials back to this tier's programs, and it would look at those
+  await spread([...P], p => { p.getUniforms(); p.getAttributes(); });
+}
 function applyTier(q) {
-  quality = q; hud.quality(q, autoQuality);
-  bloom.enabled = game.obstacles.asDrawnMat.visible = q === 'high'; renderer.shadowMap.enabled = q !== 'low'; emissiveBoost(q !== 'high');
-  river?.setTier(q); world.setShadows(q); if (!WEBGPU && world.sun.shadow.map) { world.sun.shadow.map.dispose(); world.sun.shadow.map = null; }
+  journey.forget(journeyHooks); wear(q); hud.quality(q, autoQuality);
+  bloom.enabled = game.obstacles.asDrawnMat.visible = q === 'high'; emissiveBoost(q !== 'high');
+  river?.setTier(q); world.setShadows(q); if (q !== 'high') post.free(); if (!WEBGPU && world.sun.shadow.map) { world.sun.shadow.map.dispose(); world.sun.shadow.map = null; }
   scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
-  fx.budget = spray.budget = q === 'low' ? 0.4 : 1; setDetail(); lightAir();
+  fx.budget = spray.budget = q === 'low' ? 0.4 : 1; lightAir();
   basePixelRatio = Math.min(devicePixelRatio, q === 'low' ? 1 : matchMedia('(pointer: coarse)').matches ? C.MOBILE_PIXEL_RATIO : C.MAX_PIXEL_RATIO); applyScale(qc.scale);
   if (biome) warmUp(); // programs differ per tier (shadows, screen vs render target): re-warm so the first frames of a run compile nothing
-  shared.groundSize = groundSize(q); const B = biome, key = B && groundKey(B.def.id, shared.groundSize); // moved up from Low: sharper ground as soon as the Worker has it. Moving down keeps what is there
-  if (B && B.groundSize < shared.groundSize) prefetchNoise([key]).then(() => { const maps = take(key); if (maps && biome === B && B.M) dressGround(B, shared, maps); });
+  shared.groundSize = groundSize(q); if (biome) sharpen(biome);
 }
+// A world whose ground maps were made for Low gets the full ones as soon as the Worker has them. The other way round it keeps what it has.
+function sharpen(B) { const key = groundKey(B.def.id, shared.groundSize); if (B.groundSize < shared.groundSize) prefetchNoise([key]).then(() => { const maps = take(key); if (maps && biome === B && B.M) dressGround(B, shared, maps); }); }
 function applyScale(s) { renderer.setPixelRatio(basePixelRatio * s); composer.setPixelRatio(renderer.getPixelRatio()); perf.counters.scale = s; resize(); } // the composer keeps its own copy of the ratio: without this, dynamic resolution never reached High
-const qc = new QualityController({ perf, applyTier, applyScale, log: s => { perf.note(s); console.log('quality', s); } });
+const qc = new QualityController({ perf, applyTier, applyScale, linkTier: WEBGPU ? null : linkTier, log: s => { perf.note(s); console.log('quality', s); } });
 export function setQuality(q, manual = !autoQuality) { qc.setTier(q, { manual }); }
 
 // ---- Camera -------------------------------------------------------------------
@@ -183,7 +203,7 @@ function tread(x, z, force, more, wet = world.wetNear(x, z)) {
   if (ford) R.soil(-C.DIRT_RINSE * more); else R.soil((S[0] * C.DIRT_DRY + S[1] * C.DIRT_WET) * more, G.soil);
 }
 function rolling(dt) { // boulder, trolley, tumbleweed and snowball fling it out behind them
-  const A = game.obstacles.active; for (let i = 0; i < A.length; i++) { const o = A[i], u = o.userData; if (!u.def.speedMult || !o.visible) continue; u.flung = (u.flung ?? 0) + dt * C.SPRAY_ROLL; for (; u.flung >= 1; u.flung--) spray.hit(biome.def.particles.ground, world.wetAt(o.position.x, 0), o.position.x + 0.2, 0.05, 0.1, 0.9, 1, 1); }
+  if (game.state !== 'PLAYING') return; const A = game.obstacles.active; for (let i = 0; i < A.length; i++) { const o = A[i], u = o.userData; if (!u.def.speedMult || !o.visible || u.hit) continue; u.flung = (u.flung ?? 0) + dt * C.SPRAY_ROLL; for (; u.flung >= 1; u.flung--) spray.hit(biome.def.particles.ground, world.wetAt(o.position.x, 0), o.position.x + 0.2, 0.05, 0.1, 0.9, 1, 1); }
 }
 game.on('hit', o => { const P = biome.def.particles.impact; trauma = Math.min(1, trauma + C.TRAUMA_HIT); hitstop = C.HITSTOP_MS / 1000; fx.emit(0.2, 1.1, 0.3, P.n, P.colors, P.speed, P.gravity, P.life); audio.shieldLost(); audio.impact(biome.def.obstacles[o.userData.def.arch].impact); })
     .on('milestone', () => { fx.emit(0, 1.5, 0.2, 60, CONFETTI, 7, -12, 1.4); audio.milestone(); })
@@ -219,7 +239,7 @@ async function preparePending(id) {
   const pools = await new Promise(res => { const gen = game.obstacles.buildPools(inst); const step = () => { const r = gen.next(); r.done ? res(r.value) : idle(step); }; step(); });
   // Part by part, one per idle slot: link its programs without blocking, then draw it once out of sight, which uploads it. All together that took two frames.
   setDetail(inst); const pooled = [...Object.values(pools.pools), pools.shells], parts = [...inst.root.children.map(c => [c]), ...pooled], root = new THREE.Group(), links = []; root.add(inst.root, ...pooled.flat()); // what this tier hides stays hidden, and Low's opaque road is another program
-  for (const g of pooled.flat()) g.visible = true;
+  for (const g of [...pooled.flat(), ...(WEBGPU ? [] : inAir(inst))]) g.visible = true;
   for (const part of parts) { await idleSlot(); for (const g of part) links.push(compileFor(g)); }
   await Promise.all(links); scene.traverse(o => { if (o.isLight) o.layers.enable(WARM); });
   for (const part of parts) {
@@ -230,6 +250,7 @@ async function preparePending(id) {
   await idleSlot(); const env = world.bakeEnvironment(pmrem, inst.def);
   return { inst, pools, env };
 }
+const relight = () => { const p = journey.pending; if (p?.env) { p.env.dispose(); p.env = world.bakeEnvironment(pmrem, p.inst.def); } }; // a new sky for the world that waits behind the gateway
 const journeyHooks = {
   prepare: preparePending,
   swap: p => { applyBiome(p.inst, p.pools, true, p.env); hud.message(p.inst.def.displayName, 1.6, false, true); },
@@ -239,31 +260,33 @@ const journeyHooks = {
 game.on('state', s => { if (s === 'PLAYING' && game.prevState === 'COUNTDOWN') { if (game.journey) journey.begin(biome.def.id); else journey.end(journeyHooks); } else if (s === 'CRASHED' || s === 'MENU' || s === 'SELECT') journey.end(journeyHooks); });
 
 // ---- Select screen ---------------------------------------------------------------------------------------------
-let highlightToken = 0, picking = false;
+let wanted = null; const builds = {};
+// Puts a world on stage as soon as it is built, unless another one is asked for in the meantime. One that is being built already is waited for: a second build
+// would find its ground maps taken and make them again, on the main thread.
+function bring(id) {
+  wanted = id; if (biome?.def.id === id) { select.progress(1); return; }
+  if (!builds[id]) select.progress(0);
+  return builds[id] ??= prepareBiome(id, p => { if (wanted === id) select.progress(p); }).then(inst => { if (wanted === id) { applyBiome(inst); select.progress(1); } else disposeBiome(inst); }).finally(() => { delete builds[id]; });
+}
 // Which world a card runs in. Echo Run and Surprise keep the one on screen once picked.
 const worldFor = (id, browsing) => id in BIOMES ? id : id === 'journey' ? BIOME_IDS[0] : id === 'daily' ? dailyPlan(dayKey(), BIOME_IDS).biome : id === 'surprise' && browsing ? BIOME_IDS[(Math.random() * BIOME_IDS.length) | 0] : biome.def.id;
 // Mood = time of day. The player's choice, except that a Daily Run brings its own and Echo Run moves on with every lap.
 function applyMood() {
   const want = game.kind === 'daily' ? game.plan.mood : settings.s.mood; world.startPhaseOverride = want === 'auto' ? undefined : want; const i = world.phaseIndex(); if (i === world.phase) return;
-  bakeMood(i); world.setPhase(i); game.needBg = true;
+  world.setPhase(i); game.needBg = true;
 }
-function bakeMood(i) { const env = world.bakeEnvironment(pmrem, biome.def, i); if (env) { world.envRT?.dispose(); world.envRT = env; scene.environment = env.texture; } }
-game.on('state', s => { if (s === 'COUNTDOWN' || s === 'MENU') { applyMood(); game.robot.clean(); } }).on('lap', n => { world.setPhase((world.phaseIndex() + n) % 4); fx.emit(0, 1.6, 0, 50, CONFETTI, 6, -10, 1.3); audio.milestone(); })
+game.on('state', s => { if (s === 'COUNTDOWN' || s === 'MENU') { applyMood(); game.robot.clean(); } if (s === 'PLAYING') game.needBg = true; /* the camera is behind the robot again */ }).on('lap', n => { world.setPhase((world.phaseIndex() + n) % 4); fx.emit(0, 1.6, 0, 50, CONFETTI, 6, -10, 1.3); audio.milestone(); })
     .on('note', o => audio.echoNote(o.slot, o.voice)).on('sync', n => { audio.sync(n); fx.emit(0, 0.6, 0.4, 14 + n * 8, SYNC_COLORS, 5, -4, 0.7); })
     .on('spark', n => { audio.spark(n); fx.emit(0.2, game.sparks.gotY, 0.2, 5, SPARK_COLORS, 3, -4, 0.4); }).on('mission', () => audio.newBest());
 const select = new Select({
-  onHighlight(card) { // build the highlighted biome behind the card's progress bar; a later highlight cancels this one
-    const id = worldFor(card.id, true); game.kind = card.id === 'daily' ? 'daily' : 'world'; if (card.id === 'daily') game.plan = dailyPlan(dayKey(), BIOME_IDS); applyMood();
-    if (biome?.def.id === id) { select.progress(1); return; }
-    const token = ++highlightToken; select.progress(0);
-    prepareBiome(id, p => { if (token === highlightToken) select.progress(p); }).then(inst => { if (token === highlightToken) { applyBiome(inst); select.progress(1); } else disposeBiome(inst); });
+  onHighlight(card) { // build the highlighted biome behind the card's progress bar
+    const id = worldFor(card.id, true); game.kind = card.id === 'daily' ? 'daily' : 'world'; if (card.id === 'daily') game.plan = dailyPlan(dayKey(), BIOME_IDS); applyMood(); bring(id);
   },
-  async onPick(card) {
-    if (picking) return; picking = true; game.runKey = card.id; game.kind = card.id === 'echo' || card.id === 'daily' ? card.id : 'world'; if (game.kind === 'daily') game.plan = dailyPlan(dayKey(), BIOME_IDS);
-    store.biome = card.id; save(); const want = worldFor(card.id, false); highlightToken++; // a build still running for the highlight must not replace the world mid-run
-    try { if (biome?.def.id !== want) applyBiome(await prepareBiome(want)); } finally { picking = false; }
-    applyMood(); game.journey = card.id === 'journey'; game.startRun(); audio.uiClick();
+  onPick(card) { // the run starts as soon as its world is on stage
+    game.runKey = card.id; game.kind = card.id === 'echo' || card.id === 'daily' ? card.id : 'world'; if (game.kind === 'daily') game.plan = dailyPlan(dayKey(), BIOME_IDS);
+    store.biome = card.id; save(); return bring(worldFor(card.id, false));
   },
+  onStart(card) { applyMood(); game.journey = card.id === 'journey'; game.startRun(); audio.uiClick(); },
   onBack() { game.setState('MENU'); audio.uiClick(); },
 });
 game.select = select; select.i = Math.max(0, CARDS_INDEX(store.biome));
@@ -273,17 +296,18 @@ game.on('state', s => { select.show(s === 'SELECT', store); hud.show(s !== 'SELE
 // ---- Settings ------------------------------------------------------------------------------------------------------
 let settingsFrom = null; const moodBtn = document.getElementById('moodbtn');
 moodBtn.onclick = e => { e.stopPropagation(); const i = MOODS.findIndex(m => m[0] === settings.s.mood); settings.set('mood', MOODS[(i + 1) % MOODS.length][0]); select.idle = 0; audio.uiClick(); };
-async function autoTier() { let tier = guessTier(); if (tier !== 'low') { const fps = await probeFps(tier); if (fps < 30) tier = 'low'; else if (fps < 50 && tier === 'high') tier = 'medium'; } autoQuality = true; setQuality(tier, false); }
+let probes = 0;
+async function autoTier() { const mine = ++probes; let tier = guessTier(); if (tier !== 'low') { const fps = await probeFps(tier); if (mine !== probes) return; /* picked by hand in the meantime */ if (fps < 30) tier = 'low'; else if (fps < 50 && tier === 'high') tier = 'medium'; } autoQuality = true; setQuality(tier, false); }
 const ladder = () => store.lifetime.distance + store.lifetime.bonus; // metres toward unlocks: distance run plus finished goals
 const settings = new Settings({
   apply(key, v, initial, S) {
     switch (key) {
       case 'difficulty': game.setMode(v); break;
       case 'startSpeed': game.startSpeed = v; break;
-      case 'quality': if (initial) break; if (v === 'auto') autoTier(); else { autoQuality = false; setQuality(v, true); } break;
+      case 'quality': if (initial) break; if (v === 'auto') autoTier(); else { probes++; autoQuality = false; setQuality(v, true); } break;
       case 'dynamicRes': qc.setDynamic(v); break;
       case 'reduceMotion': reduceMotion = v; break;
-      case 'highContrast': HC.desat.value = v ? 0.6 : 0; HC.sat.value = v ? 0.6 : 0; game.obstacles.setOutline(v); document.body.classList.toggle('hc', v); plain = v; lightAir(); post.final.uniforms.grain.value = v ? 0 : C.GRAIN; setGrade(renderer, v); if (!initial) warmUp(); /* the other tone curve means other programs */ bloom.threshold = v ? 3 : biome.def.lighting.bloomThreshold; break; // bloom off for scenery: only the sun and the street lamps' bulbs exceed 3
+      case 'highContrast': HC.desat.value = v ? 0.6 : 0; HC.sat.value = v ? 0.6 : 0; game.obstacles.setOutline(v); document.body.classList.toggle('hc', v); plain = v; lightAir(); post.final.uniforms.grain.value = v ? 0 : C.GRAIN; setGrade(renderer, v); if (!initial) { journey.forget(journeyHooks); warmUp(); } /* the other tone curve means other programs */ bloom.threshold = v ? 3 : biome.def.lighting.bloomThreshold; break; // bloom off for scenery: only the sun and the street lamps' bulbs exceed 3
       case 'palette': setPalette(v); document.documentElement.style.setProperty('--heart', PALETTES[v].heart); document.documentElement.style.setProperty('--accent', PALETTES[v].accent); break;
       case 'showFps': perf.panel.hidden = !v; break;
       case 'cameraDistance': camDist = v; break;
@@ -291,7 +315,7 @@ const settings = new Settings({
       case 'music': case 'sfx': audio.setVolumes(S.s.music, S.s.sfx); break;
       case 'jumpKey': game.setKeys(v); break;
       case 'character': game.robot.setStyle(v); game.ghost.setStyle(v); game.crew.setStyle(v); break;
-      case 'mood': moodBtn.textContent = '🌗 ' + (v === 'auto' ? 'Mood' : MOODS.find(m => m[0] === v)[1]); if (!initial) applyMood(); break;
+      case 'mood': moodBtn.textContent = '🌗 ' + (v === 'auto' ? 'Mood' : MOODS.find(m => m[0] === v)[1]); if (!initial) { applyMood(); relight(); } break;
       case 'holdSensitivity': C.JUMP_MIN_HEIGHT = { short: 0.6, normal: 1.0, long: 1.6 }[v] ?? 1.0; break;
       case 'sessionMinutes': game.sessionLimit = v * 60; break;
       case 'ghost': game.ghostOn = v; break;
@@ -388,7 +412,7 @@ renderer.setAnimationLoop(now => {
   cpuMs = performance.now() - cpu0;
   const pc = perf.counters; pc.ticks = ticks; pc.obstacles = game.obstacles.active.length; pc.particles = fx.live + spray.live; pc.pooled = game.obstacles.pooledCount; pc.tier = quality; perf.end();
 });
-window.bolt = { game, world, river, spray, post, renderer, scene, camera, journey, perf, shared, qc, setQuality, switchBiome, get biome() { return biome; }, quality: () => quality, draw, applyFov, jumpMood: i => { bakeMood(i); world.jumpToPhase(i); }, contrastTest: o => contrastTest(window.bolt, o), readabilityTest: o => readabilityTest(window.bolt, o) }; // debug handle
+window.bolt = { game, world, river, spray, post, renderer, scene, camera, journey, perf, shared, qc, setQuality, switchBiome, get biome() { return biome; }, quality: () => quality, draw, applyFov, jumpMood: i => { world.setSky(world.bakeEnvironment(pmrem, biome.def, i)); world.jumpToPhase(i); }, contrastTest: o => contrastTest(window.bolt, o), readabilityTest: o => readabilityTest(window.bolt, o) }; // debug handle
 // ---- Benchmark mode: no gesture needed, scripted input, JSON report on bolt.bench.done ----
 let bench = null;
 if (BENCH) { audio.muted = true; game.ready = true; loading.classList.add('done'); game.setState('MENU'); removeEventListener('keydown', firstGesture, true); removeEventListener('pointerdown', firstGesture, true); bench = window.bolt.bench = new Bench(window.bolt, params); bench.start(); }

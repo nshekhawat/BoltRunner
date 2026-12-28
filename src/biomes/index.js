@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { CONFIG as C } from '../config.js';
 import { canvasTexture, makeNoiseTexture, heightToNormal, fbm, smooth, clamp255, mix, injectHC, cardTexture } from '../textures.js';
 import { mergeStatic, doubleAlongX } from '../merge.js';
-import { beginRecording, endRecording } from '../noise.js';
+import { noting } from '../noise.js';
 import { mulberry32, hashDay } from '../daily.js';
 export const NOISE_LISTS = {}; // biome id → noise field keys it requested (learned on first build; main.js persists and prefetches them)
 import * as geo from './geo.js';
@@ -30,7 +30,7 @@ function makeCtx(shared, inst) {
   return {
     THREE, prim, geo, cone, shared, S: 256, viewDir: new THREE.Vector3(...C.CAMERA_LOOK).sub(new THREE.Vector3(...C.CAMERA_POS)).normalize(), // chase-camera view direction (face decor toward it)
     leafy: (map, o = {}) => { const { wind = 0.05, glow, ...r } = o, m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, vertexColors: true, ...r }); m.userData.wind = wind; if (glow) m.userData.glow = glow; return m; }, // foliage card material. glow: colour of the sunlight that comes through the leaves
-    puffy: (color, opacity = 0.5, dusty) => { const m = new THREE.MeshBasicMaterial({ map: shared.textures.smoke, color, opacity, transparent: true, depthWrite: false, side: THREE.DoubleSide }); if (dusty) m.userData.dusty = m.color.clone(); return m; }, // steam / dust. dusty: it takes the light of the hour, for scenery; a hazard keeps its brightness at night
+    puffy: (color, opacity = 0.5, dusty) => { const m = new THREE.MeshBasicMaterial({ map: shared.textures.smoke, color, opacity, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }); if (dusty) m.userData.dusty = m.color.clone(); return m; }, // steam / dust. dusty: it takes the light of the hour, for scenery; a hazard keeps its brightness at night
     std: o => new THREE.MeshStandardMaterial(o), basic: o => new THREE.MeshBasicMaterial(o),
     tex: { canvasTexture: (...a) => track(canvasTexture(...a)), cardTexture: (...a) => track(cardTexture(...a)), heightToNormal: (...a) => track(heightToNormal(...a)), clone: t => { const c = new THREE.CanvasTexture(t.image); c.wrapS = t.wrapS; c.wrapT = t.wrapT; c.colorSpace = t.colorSpace; c.anisotropy = t.anisotropy; c.repeat.copy(t.repeat); return track(c); }, makeNoiseTexture, fbm, smooth, clamp255, mix },
     rnd: seed => () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; }, // deterministic per-biome randomness
@@ -67,15 +67,16 @@ function groundPlane(surf) {
 const inMirror = (root, layer) => root.traverse(o => o.layers.enable(layer)); // camera layers of the river's reflection: 1 = on High and Medium, 2 = on High only (river.js)
 
 // Build a biome instance. A generator: each `yield` is a safe point to give the frame back (Journey builds on idle time).
-export function* buildBiome(def, shared) {
+export const buildBiome = (def, shared, size = shared.groundSize) => noting(build(def, shared, size), keys => { NOISE_LISTS[def.id] = keys; }); // size: of its ground maps
+function* build(def, shared, size) {
   const inst = { def, textures: new Set(), root: new THREE.Group(), M: null, layers: [], still: null, cover: null, shade: null, beams: null, shafts: null, dusty: [], live: [], ambient: [] };
-  const ctx = inst.ctx = makeCtx(shared, inst), R = mulberry32(hashDay(def.id)); beginRecording(); // R: one fixed layout per world, so what is checked in a screenshot is what everybody plays
+  const ctx = inst.ctx = makeCtx(shared, inst), R = mulberry32(hashDay(def.id)); // R: one fixed layout per world, so what is checked in a screenshot is what everybody plays
   inst.M = yield* def.makeMaterials(ctx); inst.M.beam = beamMaterial(); inst.M.shaft = shaftMaterial(); inst.dusty = Object.values(inst.M).filter(m => m.userData?.dusty);
   // Ground plane + lane strip, each with the three maps of ground.js. The lane is a see-through strip on top: its cover fades into the ground.
   const surf = def.ground.surface, flat = o => new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, color: new THREE.Color().setScalar(surf.gain ?? 1), ...o });
   inst.groundMat = flat({ transparent: !!surf.mirror }); inst.groundMat.userData.ground = { ...surf, levels: def.ground.levels };
   inst.laneMat = flat({ transparent: true, depthWrite: false }); inst.laneMat.userData.ground = { ...surf, levels: def.lane.levels, width: def.lane.width, turn: def.lane.turn };
-  dressGround(inst, shared, yield* loadGround(def, shared.groundSize)); injectHC(inst.groundMat, 'ground'); injectHC(inst.laneMat, 'lane'); yield;
+  dressGround(inst, shared, yield* loadGround(def, size)); injectHC(inst.groundMat, 'ground'); injectHC(inst.laneMat, 'lane'); yield;
   inst.ground = new THREE.Mesh(groundPlane(surf), inst.groundMat); inst.ground.rotation.x = -Math.PI / 2; inst.ground.position.z = -55; inst.ground.renderOrder = -5; // subdivided only where the shader raises relief
   inMirror(inst.ground, 2); inst.ground.receiveShadow = true; inst.ground.updateMatrix(); inst.ground.matrixAutoUpdate = false; inst.root.add(inst.ground);
   inst.lane = new THREE.Mesh(new THREE.PlaneGeometry(400, def.lane.width), inst.laneMat); inst.lane.receiveShadow = true; inst.lane.renderOrder = -4; inst.lane.rotation.x = -Math.PI / 2; inst.lane.position.set(0, 0.012, WET.laneZ); inst.lane.updateMatrix(); inst.lane.matrixAutoUpdate = false; inst.root.add(inst.lane);
@@ -106,13 +107,13 @@ export function* buildBiome(def, shared) {
   trees.sort((a, b) => a[0] - b[0]).forEach(([x, z], i) => { const n = trees[(i + 1) % trees.length], w = (n[0] - x + PERIOD) % PERIOD; for (let d = 2.5 + R(); d < w - 2.5; d += 1.4 + R() * 2.2) bands.still.add(shaft(inst.M.shaft, (x + d) % PERIOD, 5 + R() * 4, z + (n[1] - z) * d / w, 0.35 + R() * 0.7)); }); // thin sunbeams fall through the gaps between big trees
   for (const [k, band] of Object.entries(bands)) {
     mergeStatic(band); for (const c of [...band.children]) { let n = 0; c.traverse(o => { n += o.isMesh ? 1 : 0; }); if (!n) band.remove(c); } // all of it was merged
-    yield; doubleAlongX(band, PERIOD); inst[k] = band; inst.root.add(band); for (const c of band.children) { if (c.userData.live !== undefined) inst.live.push({ def: def.props[c.userData.live], g: c }); c.renderOrder = c.material?.userData.order ?? 0; if (c.material === inst.M.shade) inst.shade = c; else if (c.material === inst.M.beam) inst.beams = c; else if (c.material === inst.M.shaft) { inst.shafts = c; c.frustumCulled = false; } else inMirror(c, 2); } yield;
+    yield; doubleAlongX(band, PERIOD); inst[k] = band; inst.root.add(band); for (const c of band.children) { if (c.userData.live !== undefined) inst.live.push({ def: def.props[c.userData.live], g: c }); c.renderOrder = c.material?.userData.order ?? 0; if (c.material === inst.M.shade) inst.shade = c; else if (c.material === inst.M.beam) { inst.beams = c; c.visible = false; } else if (c.material === inst.M.shaft) { inst.shafts = c; c.frustumCulled = c.visible = false; } else inMirror(c, 2); /* light in the air: World.applyState() shows it when the hour asks for it */ } yield;
   }
   yield;
   for (const A of def.particles.ambient) { const a = makeAmbient(A, shared, R); inst.ambient.push(a); inst.root.add(a.pts); }
   injectHC(inst.M.shade, 'decal'); for (const m of materialsOf(inst)) injectHC(m, 'scenery'); // also those no mesh wears yet: the city's amber and green lamps compiled a program of their own in the middle of a run
   inst.root.traverse(o => { if (o.material) for (const m of [].concat(o.material)) injectHC(m, 'scenery'); if (o.isMesh) ownMaterial(inst, o.material); }); // High-Contrast Mode hook (scenery fades)
-  NOISE_LISTS[def.id] = endRecording(); return inst;
+  return inst;
 }
 
 export function buildBiomeSync(def, shared) { const g = buildBiome(def, shared); let r; do r = g.next(); while (!r.done); return r.value; }

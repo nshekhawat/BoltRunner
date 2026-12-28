@@ -25,14 +25,18 @@ export class Journey {
     scene.add(this.gate);
   }
   begin(startId) { this.active = true; this.transitionsDone = 0; this.idx = BIOME_IDS.indexOf(startId); this.nextAt = C.DAY_CYCLE_POINTS; this.pending = null; this.state = 'run'; this.frameMax = 0; this.overruns = 0; }
-  end(hooks) { this.active = false; this.gate.visible = false; if (this.state !== 'run' && this.state !== 'idle') hooks?.hold(false); this.state = 'idle'; if (this.pending?.inst) hooks?.discard(this.pending); this.pending = null; }
+  end(hooks) { this.active = false; this.gate.visible = false; if (this.state !== 'run' && this.state !== 'idle') hooks?.hold(false); this.state = 'idle'; this.forget(hooks); this.pending = null; }
+  // The prepared world was made for another quality tier, contrast mode or mood: its programs, ground maps and sky no longer fit. It is thrown away, and
+  // tick() makes it again. One that is still being built is finished first: two builds side by side would cost frames. With its gateway in sight already it
+  // stays as it is: without a world behind it the gateway would lead back into this one.
+  forget(hooks) { const p = this.pending; if (!p || this.state === 'gate') return; if (p.building) p.stale = true; else { hooks.discard(p); this.pending = null; } }
   get nextId() { return BIOME_IDS[(this.idx + 1) % BIOME_IDS.length]; }
 
   // hooks: prepare(id) → Promise<pending>, swap(pending), discard(pending), hold(bool, exitX), accent(id) → hex
   tick(dt, score, speed, hooks) {
     if (!this.active) return;
     if (this.state === 'run') {
-      if (!this.pending && score >= this.nextAt - C.DAY_CYCLE_POINTS * PREP_LEAD) { const p = { building: true }; this.pending = p; hooks.prepare(this.nextId).then(r => { if (this.pending !== p) hooks.discard(r); else { Object.assign(p, r); p.building = false; } }); }
+      if (!this.pending && score >= this.nextAt - C.DAY_CYCLE_POINTS * PREP_LEAD) { const p = { building: true }; this.pending = p; hooks.prepare(this.nextId).then(r => { if (this.pending !== p || p.stale) { hooks.discard(r); if (this.pending === p) this.pending = null; } else { Object.assign(p, r); p.building = false; } }); }
       // Spawn the gateway so its centre reaches the camera as the score crosses nextAt; respect the gap after the last obstacle.
       const len = Math.max(20, speed * GATE_SECONDS), lead = C.SPAWN_X + len / 2;
       if (score >= this.nextAt - lead * C.POINTS_PER_UNIT && canSpawn('small', hooks.last(), speed)) {

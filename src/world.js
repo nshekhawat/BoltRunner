@@ -66,7 +66,7 @@ export class World {
     this.sunRay = new THREE.Vector3(); this.sunSide = new THREE.Vector3(); this.sunUp = new THREE.Vector3(); this.slipX = 0; this.slipY = 0; this.setShadows('high');
     this.hemi = new THREE.HemisphereLight(0xbfdfff, 0xc9915a, 1.0);
     this.eyeLight = new THREE.PointLight(0x40e8ff, 0, 18, 1.5); this.eyeLight.position.set(1.3, 1.25, 0.7);
-    scene.add(this.sun, this.sun.target, this.hemi, this.eyeLight);
+    scene.add(this.sun, this.sun.target, this.hemi, this.eyeLight); for (const l of [this.sun, this.hemi, this.eyeLight]) { l.layers.enable(1); l.layers.enable(2); } // three filters lights by the camera's layers, and the river's reflection is drawn on 1 and 2
     // Shadow sentinel. three's shared depth material copies `map` from each caster but only refreshes its uniform when the caster HAS a map,
     // so after a biome switch the first map-less caster re-uploads the previous biome's (already disposed) texture: one leaked GL texture
     // per switch. A permanent, invisible caster with a permanent map, rendered first, keeps that uniform pointing at something alive.
@@ -74,7 +74,7 @@ export class World {
     scene.add(this.sentinel); scene.children.unshift(scene.children.pop());
     this.skyU = skyUniforms(this.T.noise);
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(240, 32, 16), new THREE.ShaderMaterial({ uniforms: this.skyU, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false }));
-    this.sky.renderOrder = 1; scene.add(this.sky); // after every other opaque: the depth test rejects covered sky pixels (no overdraw)
+    this.sky.renderOrder = 1; this.sky.layers.enable(1); scene.add(this.sky); // after every other opaque: the depth test rejects covered sky pixels (no overdraw)
     this.shafts = []; const sg = new THREE.PlaneGeometry(7, 46);
     for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ map: this.T.shaft, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.2, fog: false })); m.position.set(-30 + i * 24, 18, -22 - (i % 2) * 8); m.rotation.z = 0.32; scene.add(m); this.shafts.push(m); }
     this.phase = -1; this.phaseOffset = 0; this.blend = 1; this.time = 0; this.cur = null; this.from = null; this.to = null; this.trailBright = 1;

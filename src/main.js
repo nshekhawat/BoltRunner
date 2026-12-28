@@ -12,6 +12,7 @@ import { groundKey } from './ground.js';
 import { Select, CARDS } from './select.js';
 import { Journey } from './journey.js';
 import { World } from './world.js';
+import { River } from './river.js';
 import { Particles } from './fx.js';
 import { Game } from './game.js';
 import { hud } from './hud.js';
@@ -50,14 +51,14 @@ await progress(10, 'Polishing the robot…');
 const firstWorld = params.get('biome') in BIOMES ? params.get('biome') : 'desert', groundSize = tier => tier === 'low' ? C.GROUND_SIZE / 2 : C.GROUND_SIZE;
 const firstSize = groundSize(TIERS.includes(params.get('q')) ? params.get('q') : TIERS.includes(store.settings?.quality) ? store.settings.quality : guessTier()), firstMaps = prefetchNoise([...(store.noise[firstWorld] ?? []), groundKey(firstWorld, firstSize)]);
 const shared = makeSharedMaterials(); shared.groundSize = firstSize;
-const world = new World(scene, shared, camera, WEBGPU);
+const world = new World(scene, shared, camera, WEBGPU), river = WEBGPU ? null : new River(renderer, scene, camera); // the river needs the injected shaders
 const game = new Game(scene, shared); game.crew.enabled = !WEBGPU; // echoes use a ShaderMaterial
 await progress(35, 'Painting the world…');
 let biome = null, bgOnce = false;
 let camDist = 1, quality = 'high', autoQuality = true, basePixelRatio = 1;
 // Swap the whole environment. Everything the old biome owned is disposed; renderer.info.memory must return to the same numbers.
 function applyBiome(next, prebuilt = null, deferDispose = false, env = null) {
-  const old = biome; world.setBiome(next, !old, pmrem, env); const oldGeos = game.setBiome(next, prebuilt); biome = next; bgOnce = true;
+  const old = biome; world.setBiome(next, !old, pmrem, env); river?.setBiome(next.def); const oldGeos = game.setBiome(next, prebuilt); biome = next; bgOnce = true;
   if (!prebuilt) warmUp(); // sync path (startup, select screen, debug): compile + first-draw every program now, not on the first obstacle of the run
   if (old) { const gen = disposeBiomeChunked(old, oldGeos); if (deferDispose) { const step = () => { if (!gen.next().done) idle(step); }; idle(step); } else for (const _ of gen); }
   renderer.toneMappingExposure = next.def.lighting.exposure; // per-biome exposure; bloom threshold set below (High-Contrast overrides it)
@@ -80,12 +81,13 @@ const bubble = new THREE.Mesh(new THREE.SphereGeometry(1.25, 24, 16), new THREE.
 // real frame). Draw everything hidden once into a 4×4 target: every pooled obstacle, pickup, orb, bubble, ghost and the gateway.
 const warmTarget = new THREE.WebGLRenderTarget(4, 4); const warmList = [];
 function warmUp(extra = null) {
-  warmList.length = 0; for (const list of Object.values(game.obstacles.pools)) for (const g of list) warmList.push(g); warmList.push(...game.obstacles.pickups, game.obstacles.power, bubble, game.ghost.group, journey.gate, game.sparks.mesh, game.crew.root, game.crew.marks, ...game.crew.meshes, game.obstacles.decals, ...world.shafts);
+  warmList.length = 0; for (const list of Object.values(game.obstacles.pools)) for (const g of list) warmList.push(g); warmList.push(...game.obstacles.pickups, game.obstacles.power, bubble, game.ghost.group, journey.gate, game.sparks.mesh, game.crew.root, game.crew.marks, ...game.crew.meshes, game.obstacles.decals, ...world.shafts); if (river) warmList.push(river.mesh);
   const tmp = extra ? new THREE.Group() : null; if (tmp) { for (const g of extra) { warmList.push(g); tmp.add(g); } scene.add(tmp); }
   const vis = warmList.map(g => g.visible); for (const g of warmList) { g.visible = true; g.traverse(o => { o.userData.fc = o.frustumCulled; o.frustumCulled = false; if (o.isInstancedMesh && !o.count) { o.count = 1; o.userData.none = true; } }); } // an empty instanced mesh would compile but never draw
   const t0 = performance.now();
   if (!usesComposer()) { renderer.setScissorTest(true); renderer.setScissor(0, 0, 4, 4); renderer.render(scene, camera); renderer.setScissorTest(false); } // screen programs differ from render-target ones
   else { renderer.setRenderTarget(warmTarget); renderer.render(scene, camera); renderer.setRenderTarget(null); }
+  river?.draw(world.sky, true);
   warmList.forEach((g, i) => { g.visible = vis[i]; g.traverse(o => { o.frustumCulled = o.userData.fc ?? true; if (o.userData.none) { o.count = 0; o.userData.none = false; } }); });
   if (tmp) { for (const g of extra) tmp.remove(g); scene.remove(tmp); }
   perf.note(`warm-up ${(performance.now() - t0).toFixed(1)} ms, ${renderer.info.programs?.length ?? '-'} programs`);
@@ -113,7 +115,7 @@ async function probeFps(tier) {
 // ---- Post-processing ---------------------------------------------------------
 const post = makePost(renderer, scene, camera), { composer, bloom } = post; // vignette: a CSS radial gradient over the canvas (#vignette), composited by the browser — no full-screen pass
 const usesComposer = () => quality === 'high' && !WEBGPU; // only High pays for the render-target chain; Medium and Low draw straight to the canvas with browser MSAA
-function draw() { if (usesComposer()) composer.render(); else renderer.render(scene, camera); } // the one way a frame reaches the canvas: the loop, the FPS probe, photo mode and the tests
+function draw() { river?.draw(world.sky); if (usesComposer()) composer.render(); else renderer.render(scene, camera); } // the one way a frame reaches the canvas: the loop, the FPS probe, photo mode and the tests
 await firstMaps; switchBiome(firstWorld);
 // Emissives read without bloom: when the bloom pass is off, every emissive material glows a little harder so neon still pops.
 // Scenery only: the pickup's brightness is part of its measured contrast guarantee, so obstacle-kind materials are left alone.
@@ -128,7 +130,7 @@ function setDetail() {
 function applyTier(q) {
   quality = q; hud.quality(q, autoQuality);
   bloom.enabled = q === 'high'; renderer.shadowMap.enabled = q !== 'low'; emissiveBoost(q !== 'high');
-  world.setShadows(q); if (!WEBGPU && world.sun.shadow.map) { world.sun.shadow.map.dispose(); world.sun.shadow.map = null; }
+  river?.setTier(q); world.setShadows(q); if (!WEBGPU && world.sun.shadow.map) { world.sun.shadow.map.dispose(); world.sun.shadow.map = null; }
   scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
   fx.budget = dust.budget = q === 'low' ? 0.4 : 1; setDetail(); world.shaftsAllowed = q !== 'low'; if (world.cur) world.applyState();
   basePixelRatio = Math.min(devicePixelRatio, q === 'low' ? 1 : matchMedia('(pointer: coarse)').matches ? C.MOBILE_PIXEL_RATIO : C.MAX_PIXEL_RATIO); applyScale(qc.scale);
@@ -187,7 +189,7 @@ function firstGesture(e) {
   removeEventListener('keydown', firstGesture, true); removeEventListener('pointerdown', firstGesture, true);
 }
 
-function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); camera.aspect = w / h; applyFov(C.FOV_BASE); }
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); river?.resize(); camera.aspect = w / h; applyFov(C.FOV_BASE); }
 addEventListener('resize', resize); resize();
 // ---- Journey ---------------------------------------------------------------------------------------------------
 // Shader programs differ between on-screen and render-target output (tone mapping lives in the shader), so compile under the target the tier renders to.
@@ -363,7 +365,7 @@ renderer.setAnimationLoop(now => {
   cpuMs = performance.now() - cpu0;
   const pc = perf.counters; pc.ticks = ticks; pc.obstacles = game.obstacles.active.length; pc.particles = fx.live + dust.live; pc.pooled = game.obstacles.pooledCount; pc.tier = quality; perf.end();
 });
-window.bolt = { game, world, post, renderer, scene, camera, journey, perf, shared, qc, setQuality, switchBiome, get biome() { return biome; }, quality: () => quality, draw, applyFov, jumpMood: i => { bakeMood(i); world.jumpToPhase(i); }, contrastTest: o => contrastTest(window.bolt, o), readabilityTest: o => readabilityTest(window.bolt, o) }; // debug handle
+window.bolt = { game, world, river, post, renderer, scene, camera, journey, perf, shared, qc, setQuality, switchBiome, get biome() { return biome; }, quality: () => quality, draw, applyFov, jumpMood: i => { bakeMood(i); world.jumpToPhase(i); }, contrastTest: o => contrastTest(window.bolt, o), readabilityTest: o => readabilityTest(window.bolt, o) }; // debug handle
 // ---- Benchmark mode: no gesture needed, scripted input, JSON report on bolt.bench.done ----
 let bench = null;
 if (BENCH) { audio.muted = true; game.ready = true; loading.classList.add('done'); game.setState('MENU'); removeEventListener('keydown', firstGesture, true); removeEventListener('pointerdown', firstGesture, true); bench = window.bolt.bench = new Bench(window.bolt, params); bench.start(); }

@@ -82,7 +82,7 @@ export class Robot {
     const bones = [], parts = []; this.rig.traverse(o => { if (o.isGroup) bones.push(o); else if (o.isMesh) parts.push(o); });
     skins ??= foldSkins(M, bones, parts); for (const p of parts) p.removeFromParent();
     const skeleton = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())), I = new THREE.Matrix4();
-    this.skin = SKINS.map((key, i) => { const m = new THREE.SkinnedMesh(skins[i], M[key]); m.bind(skeleton, I); m.boundingSphere = skins[i].boundingSphere; m.frustumCulled = false; m.receiveShadow = key !== 'robotEye'; this.group.add(m); return m; });
+    this.skin = SKINS.map((key, i) => { const m = new THREE.SkinnedMesh(skins[i], M[key]); m.bind(skeleton, I); m.boundingSphere = skins[i].boundingSphere; m.frustumCulled = false; m.receiveShadow = key !== 'robotEye'; m.layers.enable(2); this.group.add(m); return m; }); // layer 2: seen in the river on High
     const c = this.skin[0], own = skins[0].drawRange.count; c.castShadow = true; c.onBeforeShadow = () => { c.geometry.drawRange.count = Infinity; }; c.onAfterShadow = () => { c.geometry.drawRange.count = own; }; // the metal comes first in the index: for the shadow it draws on to the end, the whole robot in one call
     c.customDepthMaterial = new THREE.MeshDepthMaterial(); // three would look the program up again whenever its shared depth material switches between skinned and rigid casters
   }

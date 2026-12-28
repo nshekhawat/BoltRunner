@@ -8,7 +8,7 @@ import { mulberry32, hashDay } from '../daily.js';
 export const NOISE_LISTS = {}; // biome id → noise field keys it requested (learned on first build; main.js persists and prefetches them)
 import * as geo from './geo.js';
 const { groundShade } = geo;
-import { TILE, WET, PERIOD, loadGround, makeWetAt } from '../ground.js';
+import { TILE, WET, PERIOD, BAND_X, loadGround, makeWetAt, reliefAt, fordGap } from '../ground.js';
 export { BIOMES, BIOME_IDS } from './registry.js';
 
 const shadowed = m => { m.castShadow = true; m.receiveShadow = true; return m; };
@@ -56,6 +56,14 @@ export function dressGround(inst, shared, maps) {
 // A misspelt M.something is undefined, and three quietly draws such a mesh plain white. This makes it an error in the console, which check.mjs reports.
 export function ownMaterial(inst, m) { if (!(inst.own ??= new Set([inst.groundMat, inst.laneMat, ...Object.values(inst.M).flatMap(v => v.isMaterial ? v : Object.values(v))])).has(m)) console.error(`${inst.def.id}: a mesh has a material that is not one of its world's`); }
 
+// 400 × 170 u of ground, z from 30 to −140. Subdivided only where the shader bends it: into cells of 2.5 u for hills, into much finer rows along the banks of a river.
+function groundPlane(surf) {
+  if (!surf.water) return new THREE.PlaneGeometry(400, 170, surf.relief ? 160 : 1, surf.relief ? 68 : 1);
+  const rows = []; for (let z = -140; z < 30; z += z < -22 ? 2.5 : z < -5.8 ? 0.4 : 36) rows.push(z); rows.push(30); // far to near, as PlaneGeometry counts them
+  const g = new THREE.PlaneGeometry(400, 170, 160, rows.length - 1), P = g.attributes.position; for (let i = 0; i < P.count; i++) P.setY(i, -55 - rows[(i / 161) | 0]); return g;
+}
+const inMirror = (root, layer) => root.traverse(o => o.layers.enable(layer)); // camera layers of the river's reflection: 1 = on High and Medium, 2 = on High only (river.js)
+
 // Build a biome instance. A generator: each `yield` is a safe point to give the frame back (Journey builds on idle time).
 export function* buildBiome(def, shared) {
   const inst = { def, textures: new Set(), root: new THREE.Group(), M: null, layers: [], still: null, cover: null, shade: null, live: [], ambient: [] };
@@ -66,16 +74,16 @@ export function* buildBiome(def, shared) {
   inst.groundMat = flat({ transparent: !!surf.mirror }); inst.groundMat.userData.ground = { ...surf, levels: def.ground.levels };
   inst.laneMat = flat({ transparent: true, depthWrite: false }); inst.laneMat.userData.ground = { ...surf, levels: def.lane.levels, width: def.lane.width, turn: def.lane.turn };
   dressGround(inst, shared, yield* loadGround(def, shared.groundSize)); injectHC(inst.groundMat, 'ground'); injectHC(inst.laneMat, 'lane'); yield;
-  inst.ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 170, surf.relief ? 160 : 1, surf.relief ? 68 : 1), inst.groundMat); inst.ground.rotation.x = -Math.PI / 2; inst.ground.position.z = -55; inst.ground.renderOrder = -5; // subdivided only where the shader raises relief
-  inst.ground.receiveShadow = true; inst.ground.updateMatrix(); inst.ground.matrixAutoUpdate = false; inst.root.add(inst.ground);
+  inst.ground = new THREE.Mesh(groundPlane(surf), inst.groundMat); inst.ground.rotation.x = -Math.PI / 2; inst.ground.position.z = -55; inst.ground.renderOrder = -5; // subdivided only where the shader raises relief
+  inMirror(inst.ground, 2); inst.ground.receiveShadow = true; inst.ground.updateMatrix(); inst.ground.matrixAutoUpdate = false; inst.root.add(inst.ground);
   inst.lane = new THREE.Mesh(new THREE.PlaneGeometry(400, def.lane.width), inst.laneMat); inst.lane.receiveShadow = true; inst.lane.renderOrder = -4; inst.lane.rotation.x = -Math.PI / 2; inst.lane.position.set(0, 0.012, WET.laneZ); inst.lane.updateMatrix(); inst.lane.matrixAutoUpdate = false; inst.root.add(inst.lane);
   // Parallax layers: one mesh per material holding two periods of the strip, so it wraps seamlessly by jumping back one period.
-  // Far scenery never casts a shadow that reaches the lane (the sun sits on the camera side), so it stays out of the shadow pass.
+  // They scroll slower than the ground, so their shadows would slide over it: they stay out of the shadow pass.
   for (let i = 0; i < def.parallax.length; i++) { const L = def.parallax[i];
     const a = doubleAlongX(mergeStatic(L.makeLayer(ctx, inst.M, i)), L.len); a.position.set(-20, L.y, L.z); a.traverse(o => { o.castShadow = false; }); inst.root.add(a);
     if (surf.mirror && i === 0) { const r = a.clone(); r.name = 'mirror'; r.scale.y = -1; for (const c of [...r.children]) if (c.material === inst.M.concrete || c.material === inst.M.sign || inst.M.neon?.includes(c.material)) r.remove(c); // dull parts never read in a reflection; signs and neon read too well (upside-down words beside the robot)
       r.position.set(0, 0, 0); a.add(r); } // wet-street reflection: the same merged geometry, upside down under a see-through road
-    inst.layers.push({ a, par: L.speedFactor, len: L.len, def: L }); yield;
+    inMirror(a, i < 2 ? 1 : 2); inst.layers.push({ a, par: L.speedFactor, len: L.len, def: L }); yield;
   }
   // Props: two bands that scroll with the ground and repeat with it, `still` and ground cover (which Low leaves out). Static parts are merged into one mesh
   // per material and band; named parts stay per prop for the update hooks. Spacing, depth and scale come from the world's own seed. Every prop that
@@ -84,16 +92,18 @@ export function* buildBiome(def, shared) {
   for (const P of def.props) {
     const gaps = []; for (let t = 0; t < PERIOD - P.every[0] / 2;) { const g = P.every[0] + R() * (P.every[1] - P.every[0]); gaps.push(g); t += g; } const fit = PERIOD / gaps.reduce((a, b) => a + b); let run = R() * PERIOD; // stretched to fill the period exactly, from a start of its own
     for (let i = 0; i < gaps.length; i++) {
-      const g = P.make(ctx, inst.M, i), x = run % PERIOD; run += gaps[i] * fit; if (P.scale) g.scale.setScalar(P.scale[0] + R() * (P.scale[1] - P.scale[0])); let z = 0, room = -1;
+      const g = P.make(ctx, inst.M, i); let x = run % PERIOD; run += gaps[i] * fit; while (fordGap(surf, x + BAND_X) < 1.5 && P.z[1] > -7) x = (x + 1) % PERIOD; // nothing stands in a ford
+      if (P.scale) g.scale.setScalar(P.scale[0] + R() * (P.scale[1] - P.scale[0])); let z = 0, room = -1;
       for (let k = 0; k < (P.cover ? 1 : 6); k++) { const t = P.z[0] + R() * (P.z[1] - P.z[0]), d = Math.min(9, ...taken.map(p => Math.hypot(p[0] - x, p[1] - t))); if (d > room) { room = d; z = t; } } // big things keep their distance
-      g.position.set(x, 0, z); if (!P.cover) { taken.push([x, z]); const s = P.shade !== 0 && groundShade(inst.M.shade, g, P.shade); if (s) bands.still.add(s); }
+      const at = (a, b) => reliefAt(surf, x + BAND_X + a, z + b), y = at(0, 0); g.position.set(x, y, z); // on the ground, however it rises or falls
+      if (!P.cover) { taken.push([x, z]); const s = P.shade !== 0 && groundShade(inst.M.shade, g, y + (P.shade ?? 0), at(0.5, 0) - at(-0.5, 0), at(0, 0.5) - at(0, -0.5)); if (s) bands.still.add(s); }
       if (P.update) g.userData.live = def.props.indexOf(P); bands[P.cover ? 'cover' : 'still'].add(g); if (i % 6 === 5) yield;
     }
     yield;
   }
   for (const [k, band] of Object.entries(bands)) {
     mergeStatic(band); for (const c of [...band.children]) { let n = 0; c.traverse(o => { n += o.isMesh ? 1 : 0; }); if (!n) band.remove(c); } // all of it was merged
-    yield; doubleAlongX(band, PERIOD); inst[k] = band; inst.root.add(band); for (const c of band.children) { if (c.userData.live !== undefined) inst.live.push({ def: def.props[c.userData.live], g: c }); c.renderOrder = c.material?.userData.order ?? 0; if (c.material === inst.M.shade) inst.shade = c; } yield;
+    yield; doubleAlongX(band, PERIOD); inst[k] = band; inst.root.add(band); for (const c of band.children) { if (c.userData.live !== undefined) inst.live.push({ def: def.props[c.userData.live], g: c }); c.renderOrder = c.material?.userData.order ?? 0; if (c.material === inst.M.shade) inst.shade = c; else inMirror(c, 2); } yield;
   }
   yield;
   for (const A of def.particles.ambient) { const a = makeAmbient(A, shared, R); inst.ambient.push(a); inst.root.add(a.pts); }

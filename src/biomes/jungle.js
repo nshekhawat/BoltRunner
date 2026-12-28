@@ -13,6 +13,7 @@ function pillar(ctx, M, h, broken) { // weathered drums on a plinth, ivy climbin
   for (let k = 0; k < n; k++) { const m = P.cyl(0.43, 0.45, h / n - 0.05, M.stone, (k % 2) * 0.04, 0.4 + (k + 0.5) * h / n, (k % 3) * 0.03, 14); m.rotation.y = k; g.add(m); }
   if (broken) g.add(G.rock(M.stone, [0.45, 0.3, 0.45], 0, 0.4 + h, 0, { seed: n + 3, detail: 2 }), G.rock(M.stone, [0.6, 0.35, 0.5], 1.2, 0.15, 0.4, { seed: n + 9, detail: 2 })); else g.add(P.box(1.25, 0.35, 1.25, M.stone, 0, 0.4 + h + 0.17, 0));
   g.add(G.crown(M.ivy, [0.6, h * 0.28, 0.6], 0.12, 0.4 + h * 0.5, 0.15, { n: 18, size: 0.62, seed: n })); return g; }
+const mossyRock = (ctx, M, i) => { const G = ctx.geo; return ctx.prim.group().add(G.rock(M.stone, [1.1, 0.8, 0.9], 0, 0.35, 0, { seed: i + 2 }), G.rock(M.moss, [0.8, 0.35, 0.7], -0.1, 0.85, 0, { seed: i + 12, detail: 2 }), G.crown(M.ivy, [0.7, 0.3, 0.6], 0.4, 0.45, 0.5, { n: 9, size: 0.6, seed: i })); };
 export default {
   id: 'jungle', displayName: 'Temple Jungle', tagline: 'Mossy ruins, fireflies and golden light',
   palette: { sky: 0x9fd0b0, fog: 0x86a888, ground: 0x4a6a3a, accent: 0xffc040, rim: 0xfff0b0, obstacleTints: [0xffffff, 0xe8f0d8, 0xd8e8c8] },
@@ -54,8 +55,8 @@ export default {
     };
   },
 
-  ground: { // forest floor: packed earth, moss cushions, leaf litter, half-buried stones
-    surface: { relief: 2.2, wetTint: 0x55504a, damp: 0.42 }, bump: 0.34, levels: [-0.1, 0.4],
+  ground: { // forest floor: packed earth, moss cushions, leaf litter, half-buried stones. A slow brown river runs beside the track, two shallow streams cross it
+    surface: { relief: 2.2, wetTint: 0x55504a, damp: 0.42, water: { mid: -13.2, half: 5.2, level: -0.22, depth: 1.3, color: 0x232011, fords: [52, 148, 4.2] } }, bump: 0.34, levels: [-0.1, 0.4],
     *field(o, S) {
       const g = computeNoise(S, { scale: 36, octaves: 4, seed: 62 }), wide = computeNoise(S, { scale: 3, octaves: 4, seed: 65 }), bend = computeNoise(S, { scale: 4, octaves: 4, seed: 67 }), moss = warp(computeNoise(S, { scale: 5, octaves: 5, seed: 61 }), wide, bend, S, 0.5); yield;
       const leaf = scatter(S, S, TILE, TILE, 71, 900, 0.045, 0.1, 1.9), stone = scatter(S, S, TILE, TILE, 72, 46, 0.05, 0.19, 1.3); yield;
@@ -90,12 +91,16 @@ export default {
       update: (L, dt) => { (L.fall ??= L.a.getObjectByName('fall')).material.map.offset.y -= dt * 0.8; } }, // one shared material: scroll it once
     { speedFactor: 0.07, y: -1, z: -108, len: 260, makeLayer(ctx, M) { const { geo: G } = ctx; return ctx.prim.group().add(G.range(M.hill[0], { len: 260, depth: 50, nx: 170, nz: 16, uv: 0.07, height: (u, d) => G.step(0, 0.5, d) * (12 + 44 * G.fbm(u, d * 0.3, { scale: 5, octaves: 5, seed: 13 }) ** 1.4), color: (c, y) => c.setScalar(0.75 + y * 0.012) })); } },
   ],
-  props: [
-    { every: [1.8, 4], z: [-12, -2.6], scale: [0.6, 1.5], cover: true, make: (ctx, M, i) => ctx.prim.group().add(ctx.geo.tuft(M.fern, 1.9, 1.15, 3, i, 0.1)) },
+  props: [ // near bank, river, far bank. Only what is low (3 u right behind the water, 6 u at the columns) can be seen in the river from the chase camera
+    { every: [1.8, 4], z: [-6.2, -2.6], scale: [0.5, 1.1], cover: true, make: (ctx, M, i) => ctx.prim.group().add(ctx.geo.tuft(M.fern, 1.9, 1.15, 3, i, 0.1)) },
     { every: [3.4, 6], z: [2.7, 5], scale: [0.35, 0.65], cover: true, make: (ctx, M, i) => ctx.prim.group().add(ctx.geo.tuft(M.fern, 1.7, 0.9, 2, i + 50, 0.1)) },
-    { every: [24, 60], z: [-12, -6], make: (ctx, M, i) => pillar(ctx, M, 1.8 + (i % 3) * 1.2, true) },
-    { every: [18, 34], z: [-15, -10], make: (ctx, M, i) => tree(ctx, M, 7.5 + i % 3, i + 40) }, // close enough for their evening shadows to cross the track
-    { every: [12, 30], z: [-9, -4], scale: [0.6, 1.2], make: (ctx, M, i) => { const G = ctx.geo; return ctx.prim.group().add(G.rock(M.stone, [1.1, 0.8, 0.9], 0, 0.35, 0, { seed: i + 2 }), G.rock(M.moss, [0.8, 0.35, 0.7], -0.1, 0.85, 0, { seed: i + 12, detail: 2 }), G.crown(M.ivy, [0.7, 0.3, 0.6], 0.4, 0.45, 0.5, { n: 9, size: 0.6, seed: i })); } }, // mossy boulder
+    { every: [1.6, 5], z: [-23, -19.4], scale: [0.8, 1.7], cover: true, make: (ctx, M, i) => ctx.prim.group().add(ctx.geo.tuft(M.fern, 1.9, 1.15, 3, i + 90, 0.1)) },
+    { every: [44, 74], z: [-6.1, -5], make: (ctx, M, i) => tree(ctx, M, 7.5 + i % 3, i + 40) }, // close enough for their evening shadows to cross the track
+    { every: [18, 34], z: [-26, -20.6], make: (ctx, M, i) => tree(ctx, M, 7.5 + i % 3, i + 60) },
+    { every: [18, 36], z: [-24, -20.2], scale: [0.42, 0.56], make: (ctx, M, i) => tree(ctx, M, 7.5, i + 80) }, // young ones, whole in the reflection
+    { every: [26, 52], z: [-22.5, -20.4], make: (ctx, M, i) => pillar(ctx, M, 1.8 + (i % 3) * 1.2, true) },
+    { every: [18, 40], z: [-5.8, -3.8], scale: [0.6, 1.1], make: mossyRock },
+    { every: [16, 40], z: [-17.5, -9.5], scale: [1.1, 2], shade: 0, make: mossyRock }, // in the river: they stand on its bed
   ],
   particles: {
     ambient: [

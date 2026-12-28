@@ -95,6 +95,14 @@ export const CONFIG = {
   // ---- Leaves ----------------------------------------------------------------
   GLOW_FOCUS: 9,                     // how closely the glow of a leaf seen against the sun follows the sun: higher = only the trees right beside it. Colour and strength: the leafy materials of each world.
 
+  GLINT: [1.2, 4],                   // brightest the sun may shine back from wet ground (1 = white): along the lane, where the next obstacle must stay clear, and from 6 u beside it.
+
+  // ---- River -----------------------------------------------------------------
+  RIVER_SCALE: { high: 0.5, medium: 0.25 }, // size of the reflection against the picture. The first thing to cut when High is over budget. Low mirrors the baked sky only.
+  RIVER_LIFT: 2.6,                   // how much more height the river shows than a flat mirror would (1): whole trees and the sky above them, not just trunks and haze. Things still meet their reflection at the far bank.
+  RIVER_RIPPLE: 0.16,                // how far ripples shift the reflection up and down (sideways: 0.4 times that). Above about 0.3 nothing can be recognised in it.
+  RIVER_REACH: 0.04,                 // room for that shift, as a part of the picture's height: only that much more than the river needs is drawn.
+
   // ---- Performance ---------------------------------------------------------
   MAX_PIXEL_RATIO: 2, MOBILE_PIXEL_RATIO: 1.5, // caps; phones/tablets get the lower one (fill-rate is the bottleneck there)
   // Adaptive quality thresholds (dropped-frame ratio, cooldowns, render-scale steps) live in src/quality.js next to the policy.

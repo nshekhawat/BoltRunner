@@ -2,7 +2,7 @@
 // Biome-specific textures live in src/biomes/*.js and are built through the ctx these helpers form.
 import * as THREE from 'three';
 import { CONFIG as C } from './config.js';
-import { TILE, WET, WET_GLSL, slowNoise } from './ground.js';
+import { TILE, WET, WET_GLSL, RELIEF_GLSL, landOf, slowNoise } from './ground.js';
 
 // ---- High-Contrast Mode ----------------------------------------------------
 // Shared uniforms: scenery materials desaturate by `desat`, obstacle/pickup materials gain `sat` extra saturation. Applied after
@@ -47,15 +47,12 @@ const FOG_GLSL = `
     gl_FragColor.rgb = mix(gl_FragColor.rgb, aC, 1.0 - exp(-aO));
   #endif
   #include <tonemapping_fragment>`;
-// Rolling relief beside the track, periodic over 200 u of scroll, exactly flat within 14 u of the lane so gameplay geometry never moves.
-const RELIEF_GLSL = `
-uniform float uScroll, uRelief;
-float relief(vec2 p) { float k = 0.0314159265, e = smoothstep(14.0, 36.0, -p.y);
-  return uRelief * e * (0.55 + 0.32 * sin(p.x * k * 4.0 + p.y * 0.17) + 0.2 * sin(p.x * k * 9.0 - p.y * 0.29) + 0.1 * sin(p.x * k * 19.0 + p.y * 0.41)); }`;
+// Ripples on moving water: the noise texture's two channels read as slopes, in two layers that drift through each other. p includes the scroll; its x scales repeat after 200 u.
+const RIPPLE_GLSL = `vec2 ripples(vec2 p) { return texture2D(uNoise, vec2(p.x * 0.085 + uTime * 0.019, p.y * 0.19 + uTime * 0.006)).rg + texture2D(uNoise, vec2(p.x * 0.145 - uTime * 0.013, p.y * 0.31 - uTime * 0.027)).gr - 1.0; }\n`;
 // The ground and the lane strip share one shader. Every map is read twice, in two cuts that lie at different angles (lane: one is mirrored), and slow
 // noise decides which of the two lies on top; a slow tint adds large patches. That hides the 10 u repeat. Water stands wherever the height map lies below the water
 // level (WET_GLSL, the same formula as wetAt in ground.js); just above the water line the earth is damp: darker, but not shiny.
-const GROUND_PARS = `uniform sampler2D uNoise; uniform float uScroll, uMirror, uDamp; uniform vec2 uLevels; uniform vec4 uLane; uniform vec3 uWetTint;\n${WET_GLSL}`;
+const GROUND_PARS = `uniform sampler2D uNoise; uniform float uScroll, uTime, uMirror, uDamp; uniform vec2 uLevels; uniform vec3 uFords; uniform vec4 uLane; uniform vec3 uWetTint;\n${WET_GLSL}${RIPPLE_GLSL}`;
 const GROUND_MAPS = lane => `
   vec2 gU = vec2((vWPos.x + uScroll) / ${TILE.toFixed(1)}, 3.0 - vWPos.z / ${TILE.toFixed(1)}); vec4 gSlow = texture2D(uNoise, gU * 0.05), gMid = texture2D(uNoise, gU * 0.25 + 0.13); float gCut = groundCut(gMid);
   ${lane ? 'vec2 gA = vec2(gU.x, 0.5 + (uLane.x - vWPos.z) / uLane.y + laneShift(gSlow, gMid)), gB = laneTurn(gA, uLane.zw);' : 'vec2 gA = groundLay(gU), gB = groundTurn(gU);'}
@@ -63,11 +60,28 @@ const GROUND_MAPS = lane => `
   if (gCut < 1.0) { gC = texture2D(map, gA); gP = texture2D(roughnessMap, gA); gN = texture2D(normalMap, gA).xyz * 2.0 - 1.0; } // over about half of the ground one cut hides the other completely, and that one is not read at all
   if (gCut > 0.0) { gC = mix(gC, texture2D(map, gB), gCut); gP = mix(gP, texture2D(roughnessMap, gB), gCut); gM = texture2D(normalMap, gB).xyz * 2.0 - 1.0; } // (on the border of a branch a pixel may pick a wrong mip level, with almost no weight)
   gN = mix(${lane ? 'gN, vec3(gM.x, -gM.y, gM.z)' : 'vec3(0.8 * gN.x + 0.6 * gN.y, 0.8 * gN.y - 0.6 * gN.x, gN.z), vec3(0.8 * gM.x - 0.6 * gM.y, 0.6 * gM.x + 0.8 * gM.y, gM.z)'}, gCut); // each cut's bumps turned back into the world's axes
-  float gRegion = groundRegion(gSlow, gMid), gWet = groundWet(gRegion, gP.b, uLevels), gDamp = smoothstep(0.0, 0.24, mix(uLevels.x, uLevels.y, gRegion) + 0.17 - gP.b), gNear = smoothstep(-5.2, -2.4, vWPos.z);
+  float gFord = groundFord(vWPos.x + uScroll, gMid, uFords), gLevel = groundLevel(groundRegion(gSlow, gMid), gFord, uLevels), gWet = groundWet(gLevel, gP.b), gDamp = smoothstep(0.0, 0.24, gLevel + 0.17 - gP.b), gNear = smoothstep(-5.2, -2.4, vWPos.z);
+  ${lane ? '' : 'if (uRiver.w > 0.0) { gWet = max(gWet, 1.0 - smoothstep(uRiver.z + 0.01, uRiver.z + 0.07, vWPos.y)); gDamp = max(gDamp, 1.0 - smoothstep(uRiver.z + 0.05, -0.02, vWPos.y)); } // the banks of the river: wet at the water, damp up to the top'}
   vec4 gFine = texture2D(uNoise, vec2(3.3 * gU.x - 4.4 * gU.y, 4.4 * gU.x + 3.3 * gU.y)); float gClose = smoothstep(24.0, 9.0, distance(vWPos, cameraPosition)); gN.xy += (gFine.rg - 0.5) * 0.7 * gClose; gC.rgb *= 1.0 + (0.44 * gFine.g - 0.22) * gClose; // a third, fine octave: crisp grain at the player's feet. It repeats every 1.8 u, so it must be gone before a low sun can draw it as a grid
   float gShine = uMirror > 0.0 ? gWet * (1.0 - 0.88 * gNear) : gWet;                      // a mirroring street stays matte where the game is played: no glare under obstacles
   gC.rgb *= 0.62 + 0.76 * mix(gSlow.r, gMid.r, 0.35);
   diffuseColor.rgb *= mix(gC.rgb * (1.0 - uDamp * gDamp), gC.rgb * uWetTint * 2.0, gShine); ${lane ? 'diffuseColor.a *= gC.a;' : ''}`;
+// The river (river.js). Murky, so its bed shows only along the banks; a thin broken line of foam where it is shallowest; its reflection comes from the picture drawn from
+// below the water (uPlanar 1) or from the baked sky. A ripple shifts what is mirrored mostly up and down: that is why reflections on water are drawn out into streaks.
+const WATER_PARS = `uniform sampler2D uNoise, uMirrorMap; uniform float uScroll, uTime, uPlanar; uniform vec2 uRows; varying vec4 vMirror;\n${RELIEF_GLSL}${RIPPLE_GLSL}
+vec3 mirrored(vec2 slope) {
+  vec2 d = normalize(vWPos.xz - cameraPosition.xz), u = vMirror.xy / vMirror.w; u += vec2(dot(slope, vec2(-d.y, d.x)) * 0.4, dot(slope, d)) * ${C.RIVER_RIPPLE.toFixed(3)};
+  vec3 c = texture2D(uMirrorMap, vec2(u.x, clamp(u.y, uRows.x, uRows.y))).rgb;
+  #ifdef TONE_MAPPING // Medium: a finished picture. Undo the screen's encoding, then three's ACES curve (solved for a grey)
+    c = pow(c, vec3(2.2)); vec3 a = 1.0 - 0.9837 * c, b = 0.433 * c - 0.0246; c = (b + sqrt(b * b + 4.0 * a * (0.238 * c + 0.0001))) / (2.0 * a) * 0.6 / toneMappingExposure;
+  #endif
+  return c;
+}
+`;
+const WATER_MAPS = `
+  vec2 wP = vec2(vWPos.x + uScroll, vWPos.z), wS = ripples(wP) * 0.3; float wD = max(uRiver.z - relief(wP), 0.0); // wS: slope of the ripples, wD: depth
+  float wF = (1.0 - smoothstep(0.015, 0.06, abs(wD - 0.05 - 0.025 * sin(uTime * 0.9 + wP.x * 0.75)))) * smoothstep(0.5, 0.62, texture2D(uNoise, vec2(wP.x * 0.21, wP.y * 0.45 + uTime * 0.01)).g);
+  diffuseColor = vec4(mix(diffuseColor.rgb * mix(1.7, 1.0, smoothstep(0.0, 0.5, wD)), vec3(0.62, 0.58, 0.48), wF), max(1.0 - exp(-7.0 * wD), wF * 0.8));`;
 const put = (src, at, code, after = true) => { if (!src.includes(at)) console.error(`shader hook missing: ${at}`); return src.replace(at, after ? at + code : code + at); }; // a three upgrade that renames a chunk must be loud
 function patch(shader, material, kind) {
   const U = shader.uniforms, wind = material.userData.wind ?? 0, glow = material.userData.glow, lit = !!material.isMeshStandardMaterial, ground = kind === 'ground' || kind === 'lane', G = material.userData.ground ?? {};
@@ -82,7 +96,7 @@ function patch(shader, material, kind) {
   if (wind) v = put(v, '#include <begin_vertex>', `
     { vec3 w0 = (modelMatrix * vec4(position, 1.0)).xyz; transformed.x += ${wind.toFixed(3)} * uv.y * (sin(uTime * 1.9 + w0.z * 0.7 + position.x * 0.35) + 0.5 * sin(uTime * 4.3 + position.x * 1.7)); }`);
   if (wind) f = put(f, '#include <normal_fragment_begin>', '\n normal = normalize(vNormal); nonPerturbedNormal = normal;'); // cards carry hand-set volume normals: never flip them on back faces
-  if (lit && !ground) f = put(f, '#include <opaque_fragment>', `
+  if (lit && !ground && kind !== 'water') f = put(f, '#include <opaque_fragment>', `
     outgoingLight = mix(outgoingLight * mix(0.42, 1.0, smoothstep(-0.05, 0.7, abs(vWPos.y))), outgoingLight, clamp(dot(totalEmissiveRadiance, vec3(1.0)), 0.0, 1.0));\n`, false); // contact occlusion: things darken where they meet the ground
   // Leaf glow: seen against the sun, a leaf lets light through. Strongest around the sun, on the rim of a crown (its normals point away from its middle) and on the
   // outer leaves (vertex colour, part of diffuseColor). directLight still holds the sun, shadow included: the directional lights are the last ones three works through.
@@ -97,9 +111,9 @@ function patch(shader, material, kind) {
   }
   if (ground) {
     const lane = kind === 'lane';
-    Object.assign(U, { uNoise: ATM.noise, uScroll: ATM.scroll, uRelief: { value: G.relief ?? 0 }, uLevels: { value: new THREE.Vector2(...G.levels) }, uLane: { value: new THREE.Vector4(WET.laneZ, G.width ?? 1, ...(G.turn ?? WET.turn)) }, uDamp: { value: G.damp ?? 0 }, uWetTint: { value: new THREE.Color(G.wetTint ?? 0x808080) }, uMirror: { value: G.mirror ?? 0 } });
+    const land = landOf(G); Object.assign(U, { uNoise: ATM.noise, uScroll: ATM.scroll, uHills: { value: new THREE.Vector3(...land.hills) }, uRiver: { value: new THREE.Vector4(...land.river) }, uFords: { value: new THREE.Vector3(...(G.water?.fords ?? [0, 0, 0])) }, uLevels: { value: new THREE.Vector2(...G.levels) }, uLane: { value: new THREE.Vector4(WET.laneZ, G.width ?? 1, ...(G.turn ?? WET.turn)) }, uDamp: { value: G.damp ?? 0 }, uWetTint: { value: new THREE.Color(G.wetTint ?? 0x808080) }, uMirror: { value: G.mirror ?? 0 } });
     if (!lane) {
-      v = put(v, 'void main() {', RELIEF_GLSL + '\n', false);
+      v = put(v, 'void main() {', 'uniform float uScroll;' + RELIEF_GLSL, false);
       v = put(v, '#include <beginnormal_vertex>', `
         vec2 rP = (modelMatrix * vec4(position, 1.0)).xz + vec2(uScroll, 0.0); float rH = relief(rP);
         objectNormal = normalize(vec3(rH - relief(rP + vec2(1.0, 0.0)), relief(rP + vec2(0.0, 1.0)) - rH, 1.0));`);
@@ -109,18 +123,33 @@ function patch(shader, material, kind) {
       #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
         vDirectionalShadowCoord[0] = directionalShadowMatrix[0] * worldPosition; // the ground casts nothing, so it needs no normal bias: under a low sun that would push every shadow half a unit away from its object
       #endif`);
-    f = put(f, 'void main() {', GROUND_PARS, false);
+    f = put(f, 'void main() {', GROUND_PARS + (lane ? '' : 'uniform vec4 uRiver;\n'), false);
     f = put(f, '#include <map_fragment>', GROUND_MAPS(lane)).replace('#include <map_fragment>', '');
     f = put(f, '#include <roughnessmap_fragment>', '\n float roughnessFactor = mix(mix(gP.g, 0.5, gDamp * 0.7), 0.08, gShine);').replace('#include <roughnessmap_fragment>', '');
     f = put(f, '#include <normal_fragment_maps>', `
       { vec3 gT = (viewMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz; gT = normalize(gT - normal * dot(gT, normal)); // the maps lie flat in the world: +x is along the track, their v axis runs away from the camera
-        gN = normalize(mix(gN, vec3(0.0, 0.0, 1.0), gShine * 0.95)); normal = normalize(gT * gN.x + cross(normal, gT) * gN.y + normal * gN.z); }`).replace('#include <normal_fragment_maps>', '');
+        gN = normalize(mix(gN, vec3(0.0, 0.0, 1.0), gShine * 0.95)); if (gFord > 0.0) gN.xy += ripples(vWPos.xz + vec2(uScroll, 0.0)) * 0.16 * gFord * gShine; normal = normalize(gT * gN.x + cross(normal, gT) * gN.y + normal * gN.z); }`).replace('#include <normal_fragment_maps>', '');
     f = put(f, '#include <lights_physical_fragment>', '\n { float gS = max(gShine, gDamp * (uMirror > 0.0 ? 0.35 - 0.25 * gNear : 0.35)); material.specularColor *= gS; material.specularColorBlended *= gS; material.specularF90 = gS; }'); // dry earth has no highlight at all, not even the pale sheen every rough surface gets at a low angle
     f = put(f, '#include <aomap_fragment>', '\n reflectedLight.indirectDiffuse *= gP.r; reflectedLight.indirectSpecular *= mix(gP.r, 1.0, gShine); reflectedLight.directDiffuse *= 0.55 + 0.45 * gP.r;'); // cavities: mostly the light of the sky, a little of the sun
     if (G.mirror && !lane) f = put(f, '#include <opaque_fragment>', `
       float gF = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 2.0);
       // Only the far side of the road mirrors: upside-down signs under the robot and the obstacles made the lane hard to read.
       diffuseColor.a = 1.0 - uMirror * mix(0.30, 1.0, gWet) * (0.25 + 0.75 * gF) * (1.0 - gNear);\n`, false);
+  }
+  if (ground || kind === 'water') { // the lamp in the robot's eyes lights the ground but leaves no star on wet ground: it looked like something to collect
+    const L = THREE.ShaderChunk.lights_fragment_begin, sun = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )'; if (!L.includes(sun)) console.error('shader hook missing: directional lights');
+    f = put(f, '#include <lights_fragment_begin>', L.replace(sun, 'reflectedLight.directSpecular = vec3( 0.0 );\n' + sun)).replace('#include <lights_fragment_begin>', '');
+    f = put(f, '#include <aomap_fragment>', `
+      { vec3 gG = reflectedLight.directSpecular; float cap = mix(${C.GLINT[0].toFixed(2)}, ${C.GLINT[1].toFixed(2)}, smoothstep(2.0, 6.5, abs(vWPos.z))); reflectedLight.directSpecular = gG * cap / max(cap, max(gG.r, max(gG.g, gG.b))); }`); // the sun in water is hundreds of times brighter than white. Uncapped, its bloom hides whatever stands beside it
+    const M = THREE.ShaderChunk.lights_fragment_maps, sky = 'vec3 iblRadiance = getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );', full = '/ max( envMapIntensity, 0.05 )'; if (!M.includes(sky)) console.error('shader hook missing: iblRadiance');
+    f = put(f, '#include <lights_fragment_maps>', M.replace(sky, kind === 'water' ? `vec3 iblRadiance = uPlanar > 0.0 ? mirrored( wS ) : getIBLRadiance( geometryViewDir, geometryNormal, material.roughness ) ${full};` : sky.replace(';', ` * mix( 1.0, 1.0 ${full}, gFord * gShine );`))).replace('#include <lights_fragment_maps>', ''); // water shows the sky as bright as it is, however little of its light a world lets fall on everything else
+  }
+  if (kind === 'water') {
+    Object.assign(U, material.userData.uniforms, { uNoise: ATM.noise, uScroll: ATM.scroll });
+    v = put(put(v, 'void main() {', 'varying vec4 vMirror; uniform mat4 uMirrorMatrix;\n', false), '#include <begin_vertex>', '\n vMirror = uMirrorMatrix * vec4(position, 1.0);');
+    f = put(put(f, 'void main() {', WATER_PARS, false), '#include <map_fragment>', WATER_MAPS);
+    f = put(f, '#include <normal_fragment_maps>', '\n normal = normalize((viewMatrix * vec4(wS.x, 1.0, wS.y, 0.0)).xyz);');
+    f = put(f, '#include <lights_physical_fragment>', '\n material.specularColor = material.specularColorBlended = vec3(0.14 * (1.0 - wF)); material.specularF90 = 1.0 - wF;');
   }
   f = f.replace('#include <fog_fragment>', '');
   f = f.replace('#include <tonemapping_fragment>', FOG_GLSL);
@@ -130,7 +159,7 @@ function patch(shader, material, kind) {
   #endif`));
   shader.vertexShader = v; shader.fragmentShader = f;
 }
-// kind: 'scenery' | 'obstacle' | 'ground' | 'lane' | 'decal' (occlusion: a dark patch on the ground). userData.wind = sway amplitude (needs uv.y = 0 at the root), userData.glow = [r, g, b], the colour and strength of light through the leaves, userData.ground = { relief, levels, damp, wetTint, mirror, width }.
+// kind: 'scenery' | 'obstacle' | 'ground' | 'lane' | 'decal' (occlusion: a dark patch on the ground) | 'water' (river.js, with its uniforms in userData.uniforms). userData.wind = sway amplitude (needs uv.y = 0 at the root), userData.glow = [r, g, b], the colour and strength of light through the leaves, userData.ground = { relief, levels, damp, wetTint, mirror, width }.
 export function injectHC(material, kind = 'scenery') {
   if (material.isShaderMaterial || material.isSpriteMaterial || material.userData.hc) return material;
   material.userData.hc = kind; material.onBeforeCompile = s => patch(s, material, kind);

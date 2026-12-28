@@ -438,6 +438,10 @@ Realism comes from light and shape in the normal render pass, not from extra ful
   on every tier.
 - **Ground**: three scales of one texture hide the tiling; puddles and ice share one mask across colour, roughness and
   normal; hills rise in the vertex shader and are exactly flat within 14 u of the lane, so gameplay never changes.
+  In a world with a river the ground is flat within 6 u instead: its bed is carved beyond that, and the hills stand back behind the water.
+- **River** (`src/river.js`, Temple Jungle): `ground.surface.water` in a world's file shapes the bed, the banks and two shallow fords per 200 u. High and
+  Medium draw the scene a second time as seen from below the water, only the rows that show it, and only while it is in the picture. The reflection is
+  stretched away from the far bank (`RIVER_LIFT`): a true mirror would show trunks and haze from this camera, never the sky.
 - **Wet street**: the nearest building strip is drawn again upside down under a see-through road. No render target.
 - **Contact shading** is a height term in the material shader (three.js 0.188 has no WebGL SSAO pass any more).
 - **Foliage** is alpha-tested cards with volume normals and vertex-shader wind.

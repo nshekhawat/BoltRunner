@@ -1,4 +1,6 @@
 // Neon city at night: wet asphalt with puddle reflections, lit windows, traffic lights, rain, steam grates.
+import { computeNoise } from '../noise.js';
+import { rgb, rutAt, step, clamp, noiseWH } from '../ground.js';
 const PH = { hemiI: 0.35, env: 1.0, shafts: 0, cloud: 0x2a2a44, cover: 0.9 };
 const WIN = 0xffe0a0, NEON = [0xff3fb0, 0x40f0ff, 0xffd23f, 0x7dff7a];
 let LAMPS = null; // the three lit traffic-light materials of the current build
@@ -19,7 +21,7 @@ export default {
   envGlow: [0xff3fb0, 0x40c0ff, 0xffb060, 0x40f0ff], // neon the wet road and the robot reflect
   startPhase: 3,
   dayNight: [ // dawn (grey-blue), noon (overcast), dusk (purple), night (deep blue, neon rules)
-    { ...PH, top: 0x3a4a78, horizon: 0xc09090, fog: 0x585070, sun: 0xffd0b0, sunI: 1.0, hemiSky: 0x8090c0, hemiGround: 0x403040, elev: 0.1, stars: 0.1, eyeLight: 3, trail: 1.0 },
+    { ...PH, top: 0x3a4a78, horizon: 0xc09090, fog: 0x585070, sun: 0xffd0b0, sunI: 1.2, hemiSky: 0x8090c0, hemiGround: 0x403040, elev: 0.1, stars: 0.1, eyeLight: 3, trail: 1.0 },
     { ...PH, top: 0x6a7898, horizon: 0xb0b8c8, fog: 0x8a90a0, sun: 0xe8ecf4, sunI: 1.3, hemiSky: 0xb0b8d0, hemiGround: 0x505060, hemiI: 0.6, elev: 0.7, stars: 0, eyeLight: 1, trail: 0.8, cloud: 0xc8ccd8 },
     { ...PH, top: 0x2f74c0, horizon: 0xff7436, fog: 0x8a5c66, sun: 0xff984e, sunI: 2.6, hemiSky: 0x7088c8, hemiGround: 0x3a2838, hemiI: 0.4, elev: 0.18, sunAz: 0.5, stars: 0, eyeLight: 5, trail: 1.3, cloud: 0xff8aa0, cover: 0.65 },
     { ...PH, top: 0x0a0f24, horizon: 0x43385e, fog: 0x2c2c48, sun: 0xb4c4ff, sunI: 2.0, hemiSky: 0x3040a0, hemiGround: 0x180c28, hemiI: 0.7, env: 1.3, elev: -0.3, stars: 0.12, eyeLight: 7, trail: 1.6 },
@@ -64,13 +66,29 @@ export default {
     };
   },
 
-  ground: { // wet asphalt: dark grain, puddles are smooth (dark in the roughness map) so they reflect the environment
-    scrollDetail: 1, material: { roughness: 0.62, metalness: 0, normalScale: { x: 0.55, y: 0.55 } }, surface: { wet: 1, wetTint: 0x2c2c30, mirror: 0.9 },
-    makeTexture(ctx) { const { S, tex: T } = ctx, g = T.makeNoiseTexture(S, { scale: 48, octaves: 2, seed: 7 }), crack = T.makeNoiseTexture(S, { scale: 5, octaves: 5, seed: 8 });
-      return T.canvasTexture(S, (x, y) => { const i = y * S + x, c = Math.abs(crack[i] - 0.5) < 0.006 ? 0.45 : 1, v = (40 + g[i] * 52) * c; return [v, v, v * 1.05]; }); },
-    makeNormal(ctx) { const { S, tex: T } = ctx; return T.heightToNormal(T.makeNoiseTexture(S, { scale: 48, octaves: 2, seed: 7 }), S, 1.6); },
+  ground: { // asphalt: aggregate, hairline cracks, tar patches, puddles that mirror the far side of the street
+    surface: { gain: 1.9, wetTint: 0x2c2c30, damp: 0.22, mirror: 0.9 }, bump: 0.05, levels: [0.3, 0.72],
+    *field(o, S) {
+      const g = computeNoise(S, { scale: 96, octaves: 2, seed: 7 }), crack = computeNoise(S, { scale: 5, octaves: 5, seed: 8 }), wide = computeNoise(S, { scale: 3, octaves: 4, seed: 9 }); yield;
+      for (let i = 0; i < S * S; i++) {
+        const c = step(0.008, 0.002, Math.abs(crack[i] - 0.5)) * step(0.5, 0.62, wide[i]), patch = step(0.60, 0.61, wide[i]);
+        o.H[i] = 0.5 + (wide[i] - 0.5) * 0.9 + (g[i] - 0.5) * 0.13 * (1 - patch * 0.5) - c * 0.09; o.Q[i] = 0.9;
+        const v = (62 + g[i] * 26) * (1 - c * 0.35) * (1 - patch * 0.12); rgb(o, i, v, v, v * 1.05);
+      }
+    },
   },
-  lane: { width: 3.2, makeTexture: ctx => { const n = ctx.tex.makeNoiseTexture(128, { scale: 12, octaves: 4, seed: 19 }); return ctx.tex.canvasTexture(128, (x, y, u, v) => { const w = Math.min(1, Math.max(0, n[y * 128 + x] * 3.2 - 0.75)), centre = Math.abs(v - 0.5) < 0.025 && (x % 64) < 34, edge = Math.abs(v - 0.06) < 0.018 || Math.abs(v - 0.94) < 0.018; return centre ? [224, 168, 40, 215 * w] : edge ? [205, 205, 200, 190 * w] : [0, 0, 0, 0]; }); } }, // worn paint
+  lane: { // polished wheel tracks and worn paint
+    width: 3.2, bump: 0.05, levels: [0.3, 0.6], turn: [1, 0.5], // the painted dashes must meet where the two cuts do
+    *field(o, W, H, w) {
+      const n = noiseWH(W, H, { scale: 12, octaves: 4, seed: 19 }), f = noiseWH(W, H, { scale: 90, octaves: 2, seed: 20 }); yield;
+      for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+        const k = j * W + i, v = j / H, y = (v - 0.5) * w, r = rutAt(y, 0.78, 0.26), worn = clamp(n[k] * 3.2 - 0.75), centre = Math.abs(v - 0.5) < 0.022 && (i * 2 / W) % 1 < 0.54, edge = Math.abs(v - 0.06) < 0.017 || Math.abs(v - 0.94) < 0.017, paint = centre || edge ? worn : 0;
+        o.H[k] = clamp(0.62 + (f[k] - 0.5) * 0.14 - r * 0.24 + paint * 0.12); o.Q[k] = 0.9;
+        if (centre) rgb(o, k, 224, 168, 40, 0.8 + f[k] * 0.3); else if (edge) rgb(o, k, 205, 205, 200, 0.8 + f[k] * 0.3); else rgb(o, k, 60, 60, 64, 0.8 + f[k] * 0.4);
+        o.A[k] = centre ? 0.85 * worn : edge ? 0.75 * worn : r * 0.6;
+      }
+    },
+  },
 
   parallax: [
     { speedFactor: 0.32, y: 0, z: -34, len: 200, makeLayer(ctx, M) { const { prim: P } = ctx, g = P.group(), rnd = ctx.rnd(5); let x = 5, i = 0; // shopfronts with neon signs

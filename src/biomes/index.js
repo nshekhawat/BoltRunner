@@ -7,6 +7,7 @@ import { beginRecording, endRecording } from '../noise.js';
 import { mulberry32, hashDay } from '../daily.js';
 export const NOISE_LISTS = {}; // biome id → noise field keys it requested (learned on first build; main.js persists and prefetches them)
 import * as geo from './geo.js';
+import { TILE, WET, loadGround, makeWetAt } from '../ground.js';
 export { BIOMES, BIOME_IDS } from './registry.js';
 
 const shadowed = m => { m.castShadow = true; m.receiveShadow = true; return m; };
@@ -44,21 +45,26 @@ function makeAmbient(spec, shared, R) {
   return { spec, pts, pos, seed, n };
 }
 
+// Puts a set of ground maps on a world's two ground materials. Also used when the player moves up from Low: the programs stay, only the textures change.
+export function dressGround(inst, shared, maps) {
+  const make = (m, key) => { const t = new THREE.DataTexture(m[key], m.w, m.h); t.colorSpace = key === 'color' ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(400 / TILE, m === maps.lane ? 1 : 170 / TILE); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; inst.textures.add(t); return t; };
+  for (const [mat, m] of [[inst.groundMat, maps.ground], [inst.laneMat, maps.lane]]) for (const [slot, key] of [['map', 'color'], ['normalMap', 'normal'], ['roughnessMap', 'pack']]) { const old = mat[slot]; if (old) { old.dispose(); inst.textures.delete(old); } mat[slot] = make(m, key); }
+  inst.groundSize = maps.ground.w; inst.wetAt = makeWetAt(inst.def, maps, shared.slow);
+}
+
 // Build a biome instance. A generator: each `yield` is a safe point to give the frame back (Journey builds on idle time).
 export function* buildBiome(def, shared) {
   const inst = { def, textures: new Set(), root: new THREE.Group(), M: null, layers: [], props: [], ambient: [] };
   const ctx = inst.ctx = makeCtx(shared, inst), R = mulberry32(hashDay(def.id)); beginRecording(); // R: one fixed layout per world, so what is checked in a screenshot is what everybody plays
   inst.M = yield* def.makeMaterials(ctx);
-  // Ground plane + lane strip (one texture per step: each is a few ms once the noise fields are prefetched)
-  const gmap = def.ground.makeTexture(ctx); yield; const gnorm = def.ground.makeNormal(ctx); yield; 
-  const gopts = { ...def.ground.material }; if (gopts.normalScale) gopts.normalScale = new THREE.Vector2(gopts.normalScale.x, gopts.normalScale.y);
-  inst.groundMat = new THREE.MeshStandardMaterial({ map: gmap, normalMap: gnorm, roughness: 1, metalness: 0, ...gopts }); const surf = inst.groundMat.userData.ground = def.ground.surface ?? {}; if (surf.mirror) inst.groundMat.transparent = true;
-  for (const t of [gmap, gnorm]) { t.anisotropy = 8; t.repeat.set(40 * def.ground.scrollDetail, 17 * def.ground.scrollDetail); t.wrapS = t.wrapT = THREE.RepeatWrapping; }
-  inst.ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 170, surf.relief ? 160 : 1, surf.relief ? 68 : 1), inst.groundMat); inst.ground.rotation.x = -Math.PI / 2; inst.ground.position.z = -55; inst.ground.renderOrder = -5; injectHC(inst.groundMat, 'ground'); // subdivided only where the shader raises relief
+  // Ground plane + lane strip, each with the three maps of ground.js. The lane is a see-through strip on top: its cover fades into the ground.
+  const surf = def.ground.surface, flat = o => new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, color: new THREE.Color().setScalar(surf.gain ?? 1), ...o });
+  inst.groundMat = flat({ transparent: !!surf.mirror }); inst.groundMat.userData.ground = { ...surf, levels: def.ground.levels };
+  inst.laneMat = flat({ transparent: true, depthWrite: false }); inst.laneMat.userData.ground = { ...surf, levels: def.lane.levels, width: def.lane.width, turn: def.lane.turn };
+  dressGround(inst, shared, yield* loadGround(def, shared.groundSize)); injectHC(inst.groundMat, 'ground'); injectHC(inst.laneMat, 'lane'); yield;
+  inst.ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 170, surf.relief ? 160 : 1, surf.relief ? 68 : 1), inst.groundMat); inst.ground.rotation.x = -Math.PI / 2; inst.ground.position.z = -55; inst.ground.renderOrder = -5; // subdivided only where the shader raises relief
   inst.ground.receiveShadow = true; inst.ground.updateMatrix(); inst.ground.matrixAutoUpdate = false; inst.root.add(inst.ground);
-  const lmap = def.lane.makeTexture(ctx); lmap.repeat.set(40, 1); yield;
-  inst.laneMat = new THREE.MeshStandardMaterial({ map: lmap, transparent: true, depthWrite: false, roughness: 0.85 }); inst.laneMat.userData.ground = null;
-  inst.lane = new THREE.Mesh(new THREE.PlaneGeometry(400, def.lane.width), inst.laneMat); inst.lane.receiveShadow = true; inst.lane.renderOrder = -4; inst.lane.rotation.x = -Math.PI / 2; inst.lane.position.set(0, 0.012, 0.25); inst.lane.updateMatrix(); inst.lane.matrixAutoUpdate = false; inst.root.add(inst.lane);
+  inst.lane = new THREE.Mesh(new THREE.PlaneGeometry(400, def.lane.width), inst.laneMat); inst.lane.receiveShadow = true; inst.lane.renderOrder = -4; inst.lane.rotation.x = -Math.PI / 2; inst.lane.position.set(0, 0.012, WET.laneZ); inst.lane.updateMatrix(); inst.lane.matrixAutoUpdate = false; inst.root.add(inst.lane);
   // Parallax layers: one mesh per material holding two periods of the strip, so it wraps seamlessly by jumping back one period.
   // Far scenery never casts a shadow that reaches the lane (the sun sits on the camera side), so it stays out of the shadow pass.
   for (let i = 0; i < def.parallax.length; i++) { const L = def.parallax[i];

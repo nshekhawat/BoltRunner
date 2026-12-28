@@ -1,4 +1,7 @@
 // Overgrown temple ruins: mossy flagstones, stone idols, god-rays through the canopy, fireflies, drifting leaves, a distant waterfall.
+import { computeNoise } from '../noise.js';
+import { TILE, scatter, dome, warp, rgb, rutAt, shoulderAt, treadAt, step, mix, clamp, noiseWH } from '../ground.js';
+const LEAF = [[164, 116, 66], [138, 104, 66], [182, 146, 84], [116, 88, 62], [150, 96, 58]]; // fallen leaves on the forest floor
 const PH = { hemiI: 0.3, env: 0.95, cloud: 0xe8f0d0, cover: 0.55 };
 function tree(ctx, M, h, i) { // buttressed trunk, a few limbs, layered crowns of leaf cards
   const { prim: P, geo: G } = ctx, g = P.group(), R = ctx.rnd(i * 37 + 5); g.add(P.cyl(0.24, 0.55, h, M.bark, 0, h / 2, 0, 9), P.cone(1.1, 1.8, M.bark, 0, 0.8, 0, 7));
@@ -51,12 +54,31 @@ export default {
   },
 
   ground: { // forest floor: packed earth, moss cushions, leaf litter, half-buried stones
-    scrollDetail: 1, material: { roughness: 0.95, metalness: 0, normalScale: { x: 0.9, y: 0.9 } }, surface: { relief: 2.2, wet: 0.55, wetTint: 0x55504a },
-    makeTexture(ctx) { const { S, tex: T } = ctx, moss = T.makeNoiseTexture(S, { scale: 5, octaves: 5, seed: 61 }), g = T.makeNoiseTexture(S, { scale: 36, octaves: 3, seed: 62 }), lit = T.makeNoiseTexture(S, { scale: 26, octaves: 1, seed: 63 });
-      return T.canvasTexture(S, (x, y) => { const i = y * S + x, m = T.smooth(Math.max(0, Math.min(1, (moss[i] - 0.44) * 6))), d = 0.55 + g[i] * 0.8, leaf = lit[i] > 0.8 ? 1 : 0, e = leaf ? [150, 104, 56] : [104, 82, 58], k = [T.mix(e[0], 74, m), T.mix(e[1], 100, m), T.mix(e[2], 38, m)]; return k.map(c => T.clamp255(c * d)); }); },
-    makeNormal(ctx) { const { S, tex: T } = ctx, moss = T.makeNoiseTexture(S, { scale: 5, octaves: 5, seed: 61 }), g = T.makeNoiseTexture(S, { scale: 36, octaves: 3, seed: 62 }); return T.heightToNormal(g.map((v, i) => v * 0.5 + moss[i] * 0.7), S, 3); },
+    surface: { relief: 2.2, wetTint: 0x55504a, damp: 0.42 }, bump: 0.34, levels: [-0.1, 0.4],
+    *field(o, S) {
+      const g = computeNoise(S, { scale: 36, octaves: 4, seed: 62 }), wide = computeNoise(S, { scale: 3, octaves: 4, seed: 65 }), bend = computeNoise(S, { scale: 4, octaves: 4, seed: 67 }), moss = warp(computeNoise(S, { scale: 5, octaves: 5, seed: 61 }), wide, bend, S, 0.5); yield;
+      const leaf = scatter(S, S, TILE, TILE, 71, 900, 0.045, 0.1, 1.9), stone = scatter(S, S, TILE, TILE, 72, 46, 0.05, 0.19, 1.3); yield;
+      for (let i = 0; i < S * S; i++) {
+        const m = step(0.45, 0.6, moss[i] + (g[i] - 0.5) * 0.2), l = leaf.d[i] > 0 ? Math.min(1, leaf.d[i] * 6) * (1 - m * 0.75) : 0, s = dome(stone.d[i], (g[i] - 0.5) * 1.6), n = 0.5 + g[i] * 0.95;
+        o.H[i] = 0.34 + (wide[i] - 0.5) * 0.6 + m * 0.14 * n + (g[i] - 0.5) * 0.3 + l * 0.05 + s * 0.3; o.Q[i] = s > 0.2 ? 0.9 : 0.97;
+        rgb(o, i, mix(132, 100, m), mix(106, 118, m), mix(78, 60, m), n);
+        if (l > 0) { const L = LEAF[(leaf.id[i] * 5) | 0], k = l * 0.85, v = 0.7 + leaf.id[i] * 0.5 + (leaf.d[i] - 0.4) * 0.35, c = o.C; c[i * 3] = mix(c[i * 3], L[0] * v, k); c[i * 3 + 1] = mix(c[i * 3 + 1], L[1] * v, k); c[i * 3 + 2] = mix(c[i * 3 + 2], L[2] * v, k); }
+        if (s > 0.05) { const v = 0.55 + stone.id[i] * 0.4 + g[i] * 0.4, k = Math.min(1, s * 2.5), c = o.C; c[i * 3] = mix(c[i * 3], 118 * v, k); c[i * 3 + 1] = mix(c[i * 3 + 1], 110 * v, k); c[i * 3 + 2] = mix(c[i * 3 + 2], 94 * v, k); }
+      }
+    },
   },
-  lane: { width: 3, makeTexture: ctx => { const n = ctx.tex.makeNoiseTexture(128, { scale: 6, octaves: 4, seed: 64 }); return ctx.tex.canvasTexture(128, (x, y, u, v) => { const a = Math.max(0, 1 - Math.abs(v - 0.5) * 2.2) * Math.min(1, n[y * 128 + x] * 1.6), s = 0.7 + n[y * 128 + x] * 0.7; return [112 * s, 88 * s, 60 * s, 235 * a]; }); } }, // trodden path
+  lane: { // a churned mud track: two ruts with tread marks, clods pushed up beside them
+    width: 4.2, bump: 0.4, levels: [0.24, 0.5],
+    *field(o, W, H, w) {
+      const n = noiseWH(W, H, { scale: 7, octaves: 5, seed: 64 }), f = noiseWH(W, H, { scale: 40, octaves: 3, seed: 66 }), clod = scatter(W, H, TILE, w, 73, 640, 0.025, 0.1, 1.25); yield;
+      for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+        const k = j * W + i, x = i / W * TILE, y0 = (j / H - 0.5) * w, y = y0 + (n[k] - 0.5) * 0.34, r = rutAt(y, 0.66, 0.27), sh = shoulderAt(y, 0.66, 0.27), t = treadAt(x, y, 0.24) * r, c = dome(clod.d[k], (f[k] - 0.5) * 1.8) * (1 - r * 0.8);
+        o.H[k] = clamp(0.56 + (n[k] - 0.5) * 0.5 + (f[k] - 0.5) * 0.18 + sh * 0.13 - r * 0.42 + t * 0.09 + c * 0.24); o.Q[k] = 0.96;
+        const v = 0.62 + n[k] * 0.5 + f[k] * 0.35 + sh * 0.12 + c * 0.14; rgb(o, k, 132, 100, 68, v);
+        o.A[k] = step(0.0, 0.55, w / 2 - Math.abs(y0) + (n[k] - 0.62) * 1.3);
+      }
+    },
+  },
 
   parallax: [
     { speedFactor: 0.3, y: 0, z: -30, len: 200, makeLayer(ctx, M) { const { prim: P } = ctx, g = P.group(), rnd = ctx.rnd(11); let x = 0, i = 0; // ruined temple colonnade

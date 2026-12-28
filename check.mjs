@@ -43,6 +43,7 @@ if (args.includes('--mobile')) { // Samsung Galaxy S24 Ultra CSS viewport
 }
 const tap = async (x, y, hold = 60) => { await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await sleep(hold); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); };
 const swipeDown = async (x, y) => { await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); for (let i = 1; i <= 5; i++) { await sleep(20); await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + i * 25 }] }); } await sleep(150); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); };
+if (srv) for (let i = 0; i < 100; i++) { try { await fetch(`http://localhost:${PORT}/index.html`); break; } catch { await sleep(100); } } // on a busy machine the server can start later than Chrome
 await send('Page.navigate', { url: `${BASE ?? `http://localhost:${PORT}`}/?${query}` });
 // wait until the loading screen is ready for input (procedural generation can take a while under SwiftShader)
 for (let i = 0; i < 360; i++) { const r = await send('Runtime.evaluate', { expression: "document.getElementById('loading')?.classList.contains('ready')", returnByValue: true }); if (r?.result?.value) break; await sleep(250); } // up to 90 s: a cold GPU process right after another run can be slow

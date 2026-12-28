@@ -14,6 +14,13 @@ export class Bench {
     this.done = new Promise(r => { this.resolve = r; }); this.state = 'idle'; this.i = -1; this.t = 0; this.held = 0; this.n = 0; this.course = [];
     const O = env.game.obstacles, spawn = O.spawn; O.spawn = t => { this.course.push(`${t}@${this.n}`); return spawn.call(O, t); }; // what appeared on which tick: two runs of one seed must match exactly
   }
+  // Milliseconds to draw one frame with the machine at full speed: 40 frames back to back, then wait for all of them; the second-best of five rounds.
+  // Under vsync a GPU slows its clock down to what the game needs, so the timer behind `gpu` measures power saving as much as work: the same build
+  // gives twice the p95 from one run to the next. This number repeats within a few per cent, so it is the one that compares two builds.
+  work(N = 40) {
+    const { renderer, draw } = this.env, gl = renderer.getContext(), px = new Uint8Array(4), sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px), t = []; if (renderer.isWebGPURenderer) return null;
+    for (let k = 0; k < 5; k++) { sync(); const t0 = performance.now(); for (let i = 0; i < N; i++) draw(); sync(); t.push((performance.now() - t0) / N); } return +t.sort((a, b) => a - b)[1].toFixed(2);
+  }
   start() { this.env.game.setMode('nofail'); if (this.mood !== null) this.env.game.settings.set('mood', +this.mood); this.next(); } // No-Fail so a hit never ends the run: the workload is the same every time
   next() {
     const g = this.env.game; if (++this.i >= this.list.length) { this.state = 'done'; this.result.tier = this.env.quality(); console.log('BENCH ' + JSON.stringify(this.result)); this.resolve(this.result); return; }
@@ -38,7 +45,7 @@ export class Bench {
     if (this.t >= (this.list[this.i] === 'journey' ? this.jsecs : this.secs)) { // Journey runs longer so its transitions are covered
       if (window.gc) gc(); const s = this.env.perf.stopRecording(); const J = this.env.journey; s.memory = { start: this.mem0, end: { ...this.env.renderer.info.memory } }; if (s.heap) { s.heap.startMB = +(this.heap0 / 1048576).toFixed(1); s.heap.endMB = +((performance.memory?.usedJSHeapSize ?? 0) / 1048576).toFixed(1); }
       if (this.list[this.i] === 'journey') s.journey = { transitions: J.transitionsDone ?? 0, frameMax: +J.frameMax.toFixed(1), overruns: J.overruns, swapMs: J.swapMs ?? null };
-      s.course = this.course.join(' '); s.score = g.score; s.speed = +g.speed.toFixed(1); this.result.biomes[this.list[this.i]] = s; g.setState('MENU'); this.state = 'gap'; setTimeout(() => this.next(), 300);
+      s.work = this.work(); s.course = this.course.join(' '); s.score = g.score; s.speed = +g.speed.toFixed(1); this.result.biomes[this.list[this.i]] = s; g.setState('MENU'); this.state = 'gap'; setTimeout(() => this.next(), 300);
     }
   }
 }

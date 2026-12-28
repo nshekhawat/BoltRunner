@@ -1,4 +1,6 @@
 // Desert canyon: the v1 world. Sand, terracotta mesas, warm sun, dust motes.
+import { computeNoise } from '../noise.js';
+import { TILE, scatter, dome, rgb, rutAt, shoulderAt, treadAt, step, mix, clamp, noiseWH } from '../ground.js';
 const PH = { hemiI: 0.35, env: 1.0, cover: 0.45, shafts: 0 };
 // Cactus roughly w wide and h tall (obstacles are fitted to their archetype box) with `arms` side arms. Origin on the ground.
 function cactus(ctx, M, w, h, arms) {
@@ -45,15 +47,31 @@ export default {
     };
   },
 
-  ground: {
-    scrollDetail: 1, material: { roughness: 1, metalness: 0 }, surface: { relief: 2.6 },
-    makeTexture(ctx) { const { S, tex: T } = ctx, sandH = T.makeNoiseTexture(S, { scale: 6, octaves: 5, seed: 3 }), grain = T.makeNoiseTexture(S, { scale: 64, octaves: 2, seed: 11 });
-      return T.canvasTexture(S, (x, y) => { const i = y * S + x, h = sandH[i], g = grain[i], peb = g > 0.74 ? (g - 0.74) * 420 : 0; return [T.clamp255(T.mix(196, 236, h) - g * 26 - peb), T.clamp255(T.mix(146, 184, h) - g * 26 - peb), T.clamp255(T.mix(96, 128, h) - g * 22 - peb * 0.8)]; }); },
-    makeNormal(ctx) { const { S, tex: T } = ctx, sandH = T.makeNoiseTexture(S, { scale: 6, octaves: 5, seed: 3 }), grain = T.makeNoiseTexture(S, { scale: 64, octaves: 2, seed: 11 });
-      const rip = (x, y) => Math.sin(((x * 0.35 + y) / S * 14 + sandH[y * S + x] * 2.2) * 6.283) * 0.075;
-      return T.heightToNormal(sandH.map((v, i) => v * 0.6 + grain[i] * 0.34 + rip(i % S, (i / S) | 0)), S, 2.4); },
+  ground: { // wind-rippled sand with pebbles; a few damp patches
+    surface: { relief: 2.6, gain: 1.3, wetTint: 0x64584a, damp: 0.4 }, bump: 0.26, levels: [-0.6, 0.3],
+    *field(o, S) {
+      const sand = computeNoise(S, { scale: 6, octaves: 5, seed: 3 }), grain = computeNoise(S, { scale: 64, octaves: 3, seed: 11 }), wide = computeNoise(S, { scale: 3, octaves: 4, seed: 12 }); yield;
+      const peb = scatter(S, S, TILE, TILE, 74, 260, 0.018, 0.09, 1.3); yield;
+      for (let i = 0; i < S * S; i++) {
+        const x = i % S / S, y = (i / S | 0) / S, h = sand[i], g = grain[i], rip = Math.sin(((x * 5 + y * 14) + h * 2.2) * 6.283) * step(0.35, 0.6, wide[i]), p = dome(peb.d[i], (g - 0.5) * 1.2);
+        o.H[i] = 0.42 + (wide[i] - 0.5) * 0.4 + (h - 0.5) * 0.34 + rip * 0.045 + (g - 0.5) * 0.16 + p * 0.34; o.Q[i] = 0.98;
+        const d = 1.06 - g * 0.24; rgb(o, i, mix(200, 238, h) * d, mix(148, 184, h) * d, mix(98, 130, h) * d);
+        if (p > 0.05) rgb(o, i, 178, 118, 84, 0.62 + peb.id[i] * 0.6);
+      }
+    },
   },
-  lane: { width: 2.4, makeTexture: ctx => { const n = ctx.tex.makeNoiseTexture(128, { scale: 8, octaves: 3, seed: 33 }); return ctx.tex.canvasTexture(128, (x, y, u, v) => { const d = Math.min(Math.abs(v - 0.28), Math.abs(v - 0.72)), a = Math.max(0, 1 - d / 0.13), tread = (x + (v < 0.5 ? y : -y) * 0.5 & 15) < 8 ? 1 : 0.55; return [96, 62, 38, 150 * a * tread * Math.min(1, n[y * 128 + x] * 1.7)]; }); } }, // worn wheel ruts
+  lane: { // two shallow wheel tracks in dry dirt
+    width: 3, bump: 0.26, levels: [-0.5, 0.38],
+    *field(o, W, H, w) {
+      const n = noiseWH(W, H, { scale: 7, octaves: 4, seed: 33 }), f = noiseWH(W, H, { scale: 48, octaves: 3, seed: 34 }), clod = scatter(W, H, TILE, w, 75, 420, 0.018, 0.07, 1.3); yield;
+      for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+        const k = j * W + i, x = i / W * TILE, y0 = (j / H - 0.5) * w, y = y0 + (n[k] - 0.5) * 0.2, r = rutAt(y, 0.56, 0.2), sh = shoulderAt(y, 0.56, 0.2), t = treadAt(x, y, 0.2) * r, c = dome(clod.d[k], (f[k] - 0.5) * 1.8) * (1 - r * 0.85);
+        o.H[k] = clamp(0.6 + (n[k] - 0.5) * 0.36 + (f[k] - 0.5) * 0.16 + sh * 0.12 - r * 0.34 + t * 0.1 + c * 0.26); o.Q[k] = 0.97;
+        rgb(o, k, 196, 140, 94, 0.74 + n[k] * 0.34 + f[k] * 0.16 + sh * 0.08 - r * 0.14 + (c > 0 ? (clod.id[k] - 0.5) * 0.3 : 0));
+        o.A[k] = step(0.0, 0.5, w / 2 - Math.abs(y0) + (n[k] - 0.66) * 1.1) * mix(0.55, 1, Math.max(r, sh * 0.8, c));
+      }
+    },
+  },
 
   // Three strips of eroded tableland. Each is one height field that tiles at `len`: noise picks where a mesa stands, terraces cut its walls.
   parallax: [[-40, 0.3, 11, 0.50], [-72, 0.15, 22, 0.47], [-112, 0.07, 36, 0.45]].map(([z, speedFactor, H, cut], i) => ({

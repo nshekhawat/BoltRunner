@@ -83,6 +83,8 @@ export const CONFIG = {
   GRADE_WARM: [0.07, 0.0, -0.12],    // … and into the highlights, fading out toward pure white. Both are close to neutral in brightness.
   BLOOM: 0.12,                       // glow added per blur level (High only). What may glow is set by each world's bloomThreshold.
 
+  GROUND_SIZE: 512,                  // px per 10 u of ground (High and Medium; Low uses half).
+
   // ---- Performance ---------------------------------------------------------
   MAX_PIXEL_RATIO: 2, MOBILE_PIXEL_RATIO: 1.5, // caps; phones/tablets get the lower one (fill-rate is the bottleneck there)
   // Adaptive quality thresholds (dropped-frame ratio, cooldowns, render-scale steps) live in src/quality.js next to the policy.

@@ -6,8 +6,9 @@ import { QualityController, TIERS } from './quality.js';
 import { CONFIG as C } from './config.js';
 import { setGrade, makePost } from './post.js'; // before any material compiles: it installs the grade in three's tone-mapping chunk
 import { makeSharedMaterials } from './textures.js';
-import { BIOMES, BIOME_IDS, buildBiome, buildBiomeSync, disposeBiome, disposeBiomeChunked, NOISE_LISTS } from './biomes/index.js';
-import { prefetch as prefetchNoise } from './noise.js';
+import { BIOMES, BIOME_IDS, buildBiome, buildBiomeSync, disposeBiome, disposeBiomeChunked, dressGround, NOISE_LISTS } from './biomes/index.js';
+import { prefetch as prefetchNoise, take } from './noise.js';
+import { groundKey } from './ground.js';
 import { Select, CARDS } from './select.js';
 import { Journey } from './journey.js';
 import { World } from './world.js';
@@ -45,7 +46,10 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(C.FOV_BASE, 1, 0.1, 400);
 
 await progress(10, 'Polishing the robot…');
-const shared = makeSharedMaterials();
+// The first world's heavy maps are made in the Worker while the robot is built here. Ground maps are half size on Low.
+const firstWorld = params.get('biome') in BIOMES ? params.get('biome') : 'desert', groundSize = tier => tier === 'low' ? C.GROUND_SIZE / 2 : C.GROUND_SIZE;
+const firstSize = groundSize(TIERS.includes(params.get('q')) ? params.get('q') : TIERS.includes(store.settings?.quality) ? store.settings.quality : guessTier()), firstMaps = prefetchNoise([...(store.noise[firstWorld] ?? []), groundKey(firstWorld, firstSize)]);
+const shared = makeSharedMaterials(); shared.groundSize = firstSize;
 const world = new World(scene, shared, camera, WEBGPU);
 const game = new Game(scene, shared); game.crew.enabled = !WEBGPU; // echoes use a ShaderMaterial
 await progress(35, 'Painting the world…');
@@ -64,7 +68,7 @@ const switchBiome = id => { const inst = applyBiome(buildBiomeSync(BIOMES[id], s
 const idle = fn => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 120 }) : setTimeout(fn, 0));
 // The noise fields the build needs (learned on the biome's first build, persisted) are computed in a Worker first, so every idle step is a few ms.
 async function prepareBiome(id, onProgress) {
-  await prefetchNoise(NOISE_LISTS[id] ?? store.noise[id]);
+  await prefetchNoise([...(NOISE_LISTS[id] ?? store.noise[id] ?? []), groundKey(id, shared.groundSize)]);
   return new Promise(res => { const gen = buildBiome(BIOMES[id], shared); let n = 0; const step = () => { const r = gen.next(); onProgress?.(Math.min(1, ++n / 12)); if (r.done) { rememberNoise(id); res(r.value); } else idle(step); }; idle(step); });
 }
 function rememberNoise(id) { const l = NOISE_LISTS[id]; if (l && JSON.stringify(store.noise[id]) !== JSON.stringify(l)) { store.noise[id] = l; save(); } }
@@ -110,7 +114,7 @@ async function probeFps(tier) {
 const post = makePost(renderer, scene, camera), { composer, bloom } = post; // vignette: a CSS radial gradient over the canvas (#vignette), composited by the browser — no full-screen pass
 const usesComposer = () => quality === 'high' && !WEBGPU; // only High pays for the render-target chain; Medium and Low draw straight to the canvas with browser MSAA
 function draw() { if (usesComposer()) composer.render(); else renderer.render(scene, camera); } // the one way a frame reaches the canvas: the loop, the FPS probe, photo mode and the tests
-switchBiome(params.get('biome') in BIOMES ? params.get('biome') : 'desert');
+await firstMaps; switchBiome(firstWorld);
 // Emissives read without bloom: when the bloom pass is off, every emissive material glows a little harder so neon still pops.
 // Scenery only: the pickup's brightness is part of its measured contrast guarantee, so obstacle-kind materials are left alone.
 function emissiveBoost(on) { scene.traverse(o => { const m = o.material; if (!m || !m.emissive || !(m.emissiveIntensity > 0.5) || m.userData.hc === 'obstacle') return; if (m.userData.ei === undefined) m.userData.ei = m.emissiveIntensity; m.emissiveIntensity = m.userData.ei * (on ? 1.35 : 1); }); }
@@ -129,6 +133,8 @@ function applyTier(q) {
   fx.budget = dust.budget = q === 'low' ? 0.4 : 1; setDetail(); world.shaftsAllowed = q !== 'low'; if (world.cur) world.applyState();
   basePixelRatio = Math.min(devicePixelRatio, q === 'low' ? 1 : matchMedia('(pointer: coarse)').matches ? C.MOBILE_PIXEL_RATIO : C.MAX_PIXEL_RATIO); applyScale(qc.scale);
   if (biome) warmUp(); // programs differ per tier (shadows, screen vs render target): re-warm so the first frames of a run compile nothing
+  shared.groundSize = groundSize(q); const B = biome, key = B && groundKey(B.def.id, shared.groundSize); // moved up from Low: sharper ground as soon as the Worker has it. Moving down keeps what is there
+  if (B && B.groundSize < shared.groundSize) prefetchNoise([key]).then(() => { const maps = take(key); if (maps && biome === B && B.M) dressGround(B, shared, maps); });
 }
 function applyScale(s) { renderer.setPixelRatio(basePixelRatio * s); composer.setPixelRatio(renderer.getPixelRatio()); perf.counters.scale = s; resize(); } // the composer keeps its own copy of the ratio: without this, dynamic resolution never reached High
 const qc = new QualityController({ perf, applyTier, applyScale, log: s => { perf.note(s); console.log('quality', s); } });

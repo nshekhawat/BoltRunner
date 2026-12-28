@@ -122,6 +122,9 @@ export class World {
     this.trailBright = s.trail; { const k = Math.min(1, 0.12 + s.sunI * 0.42); (this.dustTint ??= new THREE.Color()).copy(s.sun).multiplyScalar(k); } // unlit dust still follows the light of the hour
   }
 
+  // How wet the ground is at a world position, 0 (dry) to 1 (standing water): the mask the ground shader draws.
+  wetAt(x, z) { return this.biome ? this.biome.wetAt(x + ATM.scroll.value, z) : 0; }
+
   // score drives the day cycle; speed drives scrolling.
   update(dt, speed, score) {
     this.time += dt; this.speed = speed; const B = this.biome; if (!B) return;
@@ -131,9 +134,9 @@ export class World {
       for (const k of COLOR_KEYS) this.cur[k].lerpColors(this.from[k], this.to[k], t); for (const k of NUM_KEYS) this.cur[k] = THREE.MathUtils.lerp(this.from[k], this.to[k], t);
       this.applyState();
     }
-    const dx = speed * dt, gm = B.groundMat;
-    gm.map.offset.x = (gm.map.offset.x + dx / 10 * B.def.ground.scrollDetail) % 20; gm.normalMap.offset.x = gm.map.offset.x; // wraps where every scale the ground shader samples also wraps: no precision drift on long runs
-    B.laneMat.map.offset.x = (B.laneMat.map.offset.x + dx / 10) % 20; ATM.scroll.value = (ATM.scroll.value + dx) % 200; ATM.time.value = this.time;
+    const dx = speed * dt;
+    ATM.scroll.value = (ATM.scroll.value + dx) % 200; ATM.time.value = this.time; // every scale the ground shader samples also repeats after 200 u: no precision drift on long runs
+    if (this.flatSky) for (const m of [B.groundMat, B.laneMat]) for (const t of [m.map, m.normalMap, m.roughnessMap]) t.offset.x = ATM.scroll.value / 10; // WebGPU runs none of the injected shaders: scroll the textures themselves
     for (let i = 0; i < B.layers.length; i++) { const L = B.layers[i], m = L.a; m.position.x -= dx * L.par; if (m.position.x < -20 - L.len) m.position.x += L.len; if (L.def.update) L.def.update(L, dt, this.time); }
     for (let i = 0; i < B.props.length; i++) { const P = B.props[i], b = P.band; b.position.x -= dx; if (b.position.x < -20 - P.len) b.position.x += P.len; if (P.def.update) for (let k = 0; k < P.items.length; k++) P.def.update(P.items[k], dt, this.time); }
     for (const A of B.ambient) {

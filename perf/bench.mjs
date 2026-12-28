@@ -26,17 +26,18 @@ if (out.startsWith('perf/')) { // append a compact line to the history
   writeFileSync('perf/history.json', JSON.stringify(h, null, 1));
 }
 export function table(rep) {
-  const rows = [['tier', 'biome', 'fps', '1% low', 'p50', 'p95', 'p99', 'max', 'cpu p50', 'cpu p95', 'gpu p50', 'gpu p95', 'calls', 'max', 'tris', 'heap 0→60', 'gc>5ms', 'geo/tex']];
-  for (const [t, r] of Object.entries(rep.tiers)) for (const [b, s] of Object.entries(r.biomes)) rows.push([t, b, s.fps, s.low1, s.frame.p50, s.frame.p95, s.frame.p99, s.frame.max, s.cpu.p50, s.cpu.p95, s.gpu?.p50 ?? '-', s.gpu?.p95 ?? '-', s.calls.p50, s.calls.max, s.triangles, s.heap ? `${s.heap.startMB}→${s.heap.endMB}` : '-', s.heap?.gcOver5ms ?? '-', `${s.memory.end.geometries}/${s.memory.end.textures}` + (s.journey ? ` J:${s.journey.transitions}t max${s.journey.frameMax}` : '')]);
+  const rows = [['tier', 'biome', 'fps', '1% low', 'p50', 'p95', 'p99', 'max', 'cpu p50', 'cpu p95', 'gpu p50', 'gpu p95', 'work', 'calls', 'max', 'tris', 'heap 0→60', 'gc>5ms', 'geo/tex']];
+  for (const [t, r] of Object.entries(rep.tiers)) for (const [b, s] of Object.entries(r.biomes)) rows.push([t, b, s.fps, s.low1, s.frame.p50, s.frame.p95, s.frame.p99, s.frame.max, s.cpu.p50, s.cpu.p95, s.gpu?.p50 ?? '-', s.gpu?.p95 ?? '-', s.work ?? '-', s.calls.p50, s.calls.max, s.triangles, s.heap ? `${s.heap.startMB}→${s.heap.endMB}` : '-', s.heap?.gcOver5ms ?? '-', `${s.memory.end.geometries}/${s.memory.end.textures}` + (s.journey ? ` J:${s.journey.transitions}t max${s.journey.frameMax}` : '')]);
   return grid(rows);
 }
 function grid(rows) { const w = rows[0].map((_, i) => Math.max(...rows.map(r => String(r[i]).length))); return rows.map(r => r.map((c, i) => String(c).padEnd(w[i])).join('  ')).join('\n'); }
 // The graphics pass's budgets: High is absolute, Medium and Low are relative to the baseline of the same world. Draw calls are the typical frame (p50).
+// work (ms per frame at full clock, see Bench.work) has no budget; it shows what changed when the GPU's own timer moves with its clock.
 export function budgets(rep, base) {
-  const rows = [['tier', 'world', 'gpu p95', 'limit', '', 'draws', 'limit', '', 'frame p99', 'limit', '', 'journey max', 'limit', '']], ok = (v, max) => v <= max ? 'ok' : `OVER by ${+(v - max).toFixed(2)}`;
+  const rows = [['tier', 'world', 'work', 'before', 'gpu p95', 'limit', '', 'draws', 'limit', '', 'frame p99', 'limit', '', 'journey max', 'limit', '']], ok = (v, max) => v <= max ? 'ok' : `OVER by ${+(v - max).toFixed(2)}`;
   for (const [t, r] of Object.entries(rep.tiers)) for (const [b, s] of Object.entries(r.biomes)) {
     const B = base.tiers[t].biomes[b], gpu = t === 'high' ? 15 : +(B.gpu.p95 + (t === 'medium' ? 2.5 : 0.5)).toFixed(2), calls = t === 'high' ? 160 : t === 'medium' && b !== 'city' ? 100 : B.calls.p50;
-    rows.push([t, b, s.gpu.p95, gpu, ok(s.gpu.p95, gpu), s.calls.p50, calls, ok(s.calls.p50, calls), s.frame.p99, 16.9, ok(s.frame.p99, 16.9), ...(s.journey ? [s.journey.frameMax, 20, ok(s.journey.frameMax, 20)] : ['', '', ''])]);
+    rows.push([t, b, s.work ?? '-', B.work ?? '-', s.gpu.p95, gpu, ok(s.gpu.p95, gpu), s.calls.p50, calls, ok(s.calls.p50, calls), s.frame.p99, 16.9, ok(s.frame.p99, 16.9), ...(s.journey ? [s.journey.frameMax, 20, ok(s.journey.frameMax, 20)] : ['', '', ''])]);
   }
   return grid(rows);
 }

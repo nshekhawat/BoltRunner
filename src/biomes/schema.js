@@ -18,8 +18,8 @@ export const SCHEMA = {
   startPhase: 'number',                       // index into dayNight the biome opens on
   dayNight: [PHASE, 4],
   makeMaterials: 'function',                  // generator: yields between expensive textures so Journey can build on idle time
-  ground: { makeTexture: 'function', makeNormal: 'function', scrollDetail: 'number', material: 'object', surface: 'object' },
-  lane: { makeTexture: 'function', width: 'number' },
+  ground: { surface: 'object', bump: 'number', levels: 'array', field: 'function' }, // field, bump, levels: see ground.js. surface: relief (u), gain (brightness), damp (how much darker damp ground is, 0–1), wetTint, mirror
+  lane: { width: 'number', bump: 'number', levels: 'array', field: 'function' }, // optional turn, see WET in ground.js
   parallax: [{ makeLayer: 'function', speedFactor: 'number', y: 'number', z: 'number', len: 'number' }, 3],
   props: [{ make: 'function', every: 'array', z: 'array', count: 'number' }, 0],
   particles: { ambient: [AMBIENT, 0], impact: { colors: 'array', n: 'number', speed: 'number', gravity: 'number', life: 'number' }, trail: { colors: 'array' } },

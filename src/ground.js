@@ -1,0 +1,99 @@
+// The ground of every world. Each world's file describes one height field for its ground and one for its lane strip; colour, normal, roughness and
+// occlusion are all derived from that field here, so a rut is dark, dented, wet and shiny in the same place. Pure (no DOM, no three): the Worker
+// builds the maps, node tests them, and wetAt() reads the same data on the CPU as the shader does on the GPU.
+import { computeNoise, smooth, take } from './noise.js';
+import { mulberry32 } from './daily.js';
+
+export const TILE = 10; // u covered by one repeat, along x and in depth
+export const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, step = (a, b, x) => smooth(clamp((x - a) / (b - a))), mod = (a, n) => ((a % n) + n) % n;
+
+// ---- Kit for the worlds' height fields -------------------------------------------------------------------------------------------------------------
+// Things lying about (stones, leaves, clods): random ellipses on a w × h tile that covers sx × sy units. d = 1 at a centre … 0 at its rim, id = which one (0–1).
+export function scatter(w, h, sx, sy, seed, count, r0, r1, long = 1) {
+  const d = new Float32Array(w * h), id = new Float32Array(w * h), R = mulberry32(seed), kx = w / sx, ky = h / sy;
+  for (let b = 0; b < count; b++) {
+    const cx = R() * sx, cy = R() * sy, r = r0 + (r1 - r0) * R() ** 2, a = R() * Math.PI, c = Math.cos(a), s = Math.sin(a), q = 0.02 + 0.98 * R(), l = r * long;
+    for (let j = Math.floor((cy - l) * ky); j <= (cy + l) * ky; j++) for (let i = Math.floor((cx - l) * kx); i <= (cx + l) * kx; i++) {
+      const dx = (i + 0.5) / kx - cx, dy = (j + 0.5) / ky - cy, e = 1 - Math.hypot((dx * c + dy * s) / l, (dy * c - dx * s) / r); if (e <= 0) continue;
+      const k = mod(j, h) * w + mod(i, w); if (e > d[k]) { d[k] = e; id[k] = q; }
+    }
+  }
+  return { d, id };
+}
+export const dome = (e, rough = 0) => { if (e <= 0) return 0; const k = clamp(e * (1 + rough) + rough * 0.35); return Math.sqrt(k * (2 - k)); }; // distance to the rim → the height of a half-buried pebble. rough (−0.5…0.5 noise) breaks the perfect oval
+// Reads a field through two others: value noise is built on a square grid, and bending it hides the squares.
+export function warp(a, bx, by, S, k) { const o = new Float32Array(S * S); for (let i = 0; i < S * S; i++) o[i] = sample(a, S, S, i % S / S + (bx[i] - 0.5) * k, (i / S | 0) / S + (by[i] - 0.5) * k, 1, 0); return o; }
+
+// field(o, …) in a world's file fills, for texel i, H[i] = height (0 low … 1 high), C[i*3…] = colour (0–255) and Q[i] = dry roughness; lanes also
+// A[i] = cover (0–1). ground.field(o, S): an S × S tile of 10 × 10 u. lane.field(o, W, H, w): 10 u along the track × w u across, y running away from
+// the camera. bump = how many units tall a height of 1 is; it scales the normals. levels = where water (or ice) stands, see WET below.
+export const rgb = (o, i, r, g, b, k = 1) => { o.C[i * 3] = r * k; o.C[i * 3 + 1] = g * k; o.C[i * 3 + 2] = b * k; };
+// Two wheel ruts: 1 in the bottom of a rut, plus the soft shoulders pushed up beside it. y in units from the middle of the lane.
+export const rutAt = (y, at, half) => Math.exp(-(((Math.abs(y) - at) / half) ** 4)), shoulderAt = (y, at, half) => { const d = Math.abs(y) - at, s = half * 0.55; return Math.exp(-(((d - half * 1.45) / s) ** 2)) + Math.exp(-(((d + half * 1.45) / s) ** 2)); };
+export const treadAt = (x, y, pitch) => { const t = mod((x + Math.abs(y) * 0.7) / pitch, 1); return step(0.12, 0.3, t) * step(0.72, 0.54, t); }; // chevron bars pressed in by a tyre
+
+// Noise for a tile that is not square: a square field read with a stretch, so both sides wrap.
+export function noiseWH(W, H, opts) { const q = computeNoise(256, opts), out = new Float32Array(W * H); for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) out[j * W + i] = sample(q, 256, 256, i / W, j / H, 1, 0); return out; }
+
+// Bilinear, repeating, texel centres at half steps: what the GPU does with LinearFilter + RepeatWrapping. a = interleaved data, n = channels, c = channel.
+export function sample(a, w, h, u, v, n, c) {
+  const x = mod(u, 1) * w - 0.5, y = mod(v, 1) * h - 0.5, x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, X = mod(x0, w), Y = mod(y0, h), X1 = (X + 1) % w, Y1 = (Y + 1) % h;
+  return mix(mix(a[(Y * w + X) * n + c], a[(Y * w + X1) * n + c], fx), mix(a[(Y1 * w + X) * n + c], a[(Y1 * w + X1) * n + c], fx), fy);
+}
+function blur(h, w, hh, rx, ry) { // separable box blur with wrap-around: the local average height, for cavities
+  const t = new Float32Array(h.length), o = new Float32Array(h.length);
+  for (let y = 0; y < hh; y++) { let s = 0; for (let i = -rx; i <= rx; i++) s += h[y * w + mod(i, w)]; for (let x = 0; x < w; x++) { t[y * w + x] = s / (2 * rx + 1); s += h[y * w + (x + rx + 1) % w] - h[y * w + mod(x - rx, w)]; } }
+  for (let x = 0; x < w; x++) { let s = 0; for (let i = -ry; i <= ry; i++) s += t[mod(i, hh) * w + x]; for (let y = 0; y < hh; y++) { o[y * w + x] = s / (2 * ry + 1); s += t[((y + ry + 1) % hh) * w + x] - t[mod(y - ry, hh) * w + x]; } }
+  return o;
+}
+// One height field → the three textures the shader reads. color: rgb + cover. normal: tangent space. pack: r = occlusion, g = dry roughness, b = height.
+function derive(o, w, h, sx, sy, bump) {
+  const n = w * h, kx = w / sx, ky = h / sy, near = blur(o.H, w, h, Math.max(1, Math.round(0.07 * kx)), Math.max(1, Math.round(0.07 * ky))), wide = blur(o.H, w, h, Math.max(2, Math.round(0.34 * kx)), Math.max(2, Math.round(0.34 * ky)));
+  const color = new Uint8Array(n * 4), normal = new Uint8Array(n * 4), pack = new Uint8Array(n * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, H = o.H, v = H[i], cut = Math.max(0, near[i] - v) * 2.4 + Math.max(0, wide[i] - v) * 1.5, ao = clamp(1 - cut, 0.3, 1), tint = clamp(1 - cut * 0.45 + Math.max(0, v - near[i]) * 0.9, 0.55, 1.25);
+    const dx = (H[y * w + (x + 1) % w] - H[y * w + (x + w - 1) % w]) * 0.5 * kx * bump, dy = (H[((y + 1) % h) * w + x] - H[((y + h - 1) % h) * w + x]) * 0.5 * ky * bump, l = Math.hypot(dx, dy, 1);
+    for (let k = 0; k < 3; k++) color[i * 4 + k] = clamp(o.C[i * 3 + k] * tint, 0, 255); color[i * 4 + 3] = o.A ? o.A[i] * 255 : 255;
+    normal[i * 4] = (-dx / l * 0.5 + 0.5) * 255; normal[i * 4 + 1] = (-dy / l * 0.5 + 0.5) * 255; normal[i * 4 + 2] = (1 / l * 0.5 + 0.5) * 255; normal[i * 4 + 3] = 255;
+    pack[i * 4] = ao * 255; pack[i * 4 + 1] = o.Q[i] * 255; pack[i * 4 + 2] = clamp(v) * 255; pack[i * 4 + 3] = 255;
+  }
+  return { w, h, color, normal, pack };
+}
+// All six maps of a world. S = ground texture size; the lane strip is 2 S × S / 2. A generator: each yield hands the frame back when this runs on the main thread.
+export function* buildGround(def, S) {
+  const { ground: G, lane: L } = def, W = S * 2, H = S / 2, alloc = n => ({ H: new Float32Array(n), C: new Float32Array(n * 3), Q: new Float32Array(n), A: null });
+  const g = alloc(S * S); yield* G.field(g, S); yield; const ground = derive(g, S, S, TILE, TILE, G.bump); yield;
+  const s = alloc(W * H); s.A = new Float32Array(W * H); yield* L.field(s, W, H, L.width); yield; const lane = derive(s, W, H, TILE, L.width, L.bump); return { ground, lane };
+}
+export const groundKey = (id, S) => `ground|${id}|${S}`;
+export function* loadGround(def, S) { return take(groundKey(def.id, S)) ?? (yield* buildGround(def, S)); } // from the Worker when it was prefetched, else built here
+export const buildGroundSync = (def, S) => { const g = buildGround(def, S); let r; do r = g.next(); while (!r.done); return r.value; };
+
+// ---- Wetness: one formula, written once for the shader and once for the CPU, from the same constants --------------------------------------------
+// Slow noise (40 u and 200 u waves of the shared noise texture's green channel) says how high the water stands; whatever lies lower is under it.
+// levels = [level on dry stretches, level on wet stretches], in units of the height map. Below 0 nothing is ever wet.
+export const slowNoise = () => ({ size: 256, r: computeNoise(256, { scale: 4, octaves: 6, seed: 101 }), g: computeNoise(256, { scale: 4, octaves: 5, seed: 211 }) }); // the shared noise texture's two channels
+export const WET = { region: [0.46, 0.6], film: 0.07, wander: 0.07, laneZ: 0.25, turn: [1.25, 0.43] }; // turn: how often the lane's second cut repeats per tile, and its shift (a world's lane.turn overrides it)
+const f = n => n.toFixed(4);
+export const WET_GLSL = `
+float groundRegion(vec4 slow, vec4 mid) { return smoothstep(${f(WET.region[0])}, ${f(WET.region[1])}, mid.g * 0.6 + slow.g * 0.4); }
+float groundWet(float region, float height, vec2 levels) { return smoothstep(0.0, ${f(WET.film)}, mix(levels.x, levels.y, region) - height); }
+float groundCut(vec4 mid) { return smoothstep(0.44, 0.56, mid.r); }                                  // which of two cuts of the tile lies on top: hides the repeat
+vec2 groundLay(vec2 u) { return vec2(0.8 * u.x - 0.6 * u.y, 0.6 * u.x + 0.8 * u.y); }                 // the first cut lies turned by 36.87 degrees (a 3-4-5 triangle): along the track the 10 u tile then repeats only every 50 u, and still exactly after 200 u
+vec2 groundTurn(vec2 u) { return vec2(0.8 * u.x + 0.6 * u.y, 0.8 * u.y - 0.6 * u.x) + vec2(0.37, 0.71); } // the second cut: turned the other way and shifted
+float laneShift(vec4 slow, vec4 mid) { return (mid.g * 0.6 + slow.r * 0.4 - 0.5) * ${f(WET.wander)} * 2.0; } // the track wanders a little instead of running dead straight
+vec2 laneTurn(vec2 u, vec2 turn) { return vec2(u.x * turn.x + turn.y, 1.0 - u.y); }                  // the lane's second cut: mirrored, so the ruts stay in place, and a little shorter, so the two never repeat together
+`;
+// 0 = dry … 1 = under water at (x, z). x includes the scroll; z as in the world. noise = slowNoise(): row 0 lies at v = 1, because three flips canvas textures.
+export function makeWetAt(def, maps, noise) {
+  const n = noise.size, slow = [0, 0], mid = [0, 0], at = (out, u, v) => { out[0] = sample(noise.r, n, n, u, 1 - v, 1, 0); out[1] = sample(noise.g, n, n, u, 1 - v, 1, 0); }, G = maps.ground, L = maps.lane, w = def.lane.width, [turn, shift] = def.lane.turn ?? WET.turn;
+  return (x, z) => {
+    const u = x / TILE, v = 3 - z / TILE; at(slow, u * 0.05, v * 0.05); at(mid, u * 0.25 + 0.13, v * 0.25 + 0.13);
+    const region = step(WET.region[0], WET.region[1], mid[1] * 0.6 + slow[1] * 0.4), cut = step(0.44, 0.56, mid[0]), wet = (h, lv) => step(0, WET.film, mix(lv[0], lv[1], region) - h);
+    let out = wet(mix(sample(G.pack, G.w, G.h, 0.8 * u - 0.6 * v, 0.6 * u + 0.8 * v, 4, 2), sample(G.pack, G.w, G.h, 0.8 * u + 0.6 * v + 0.37, 0.8 * v - 0.6 * u + 0.71, 4, 2), cut) / 255, def.ground.levels);
+    const t = 0.5 + (WET.laneZ - z) / w; if (t > 0 && t < 1) {
+      const s = t + (mid[1] * 0.6 + slow[0] * 0.4 - 0.5) * WET.wander * 2, two = (a, c) => mix(sample(a, L.w, L.h, u, s, 4, c), sample(a, L.w, L.h, u * turn + shift, 1 - s, 4, c), cut) / 255;
+      out = mix(out, wet(two(L.pack, 2), def.lane.levels), two(L.color, 3)); }
+    return out;
+  };
+}

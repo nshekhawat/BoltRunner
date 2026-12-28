@@ -32,7 +32,7 @@ export class Journey {
   tick(dt, score, speed, hooks) {
     if (!this.active) return;
     if (this.state === 'run') {
-      if (!this.pending && score >= this.nextAt - C.DAY_CYCLE_POINTS * PREP_LEAD) { const p = { building: true }; this.pending = p; hooks.prepare(this.nextId).then(r => { Object.assign(p, r); p.building = false; }); }
+      if (!this.pending && score >= this.nextAt - C.DAY_CYCLE_POINTS * PREP_LEAD) { const p = { building: true }; this.pending = p; hooks.prepare(this.nextId).then(r => { if (this.pending !== p) hooks.discard(r); else { Object.assign(p, r); p.building = false; } }); }
       // Spawn the gateway so its centre reaches the camera as the score crosses nextAt; respect the gap after the last obstacle.
       const len = Math.max(20, speed * GATE_SECONDS), lead = C.SPAWN_X + len / 2;
       if (score >= this.nextAt - lead * C.POINTS_PER_UNIT && canSpawn('small', hooks.last(), speed)) {

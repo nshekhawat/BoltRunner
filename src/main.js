@@ -79,18 +79,17 @@ const journey = new Journey(scene, shared);
 const bubble = new THREE.Mesh(new THREE.SphereGeometry(1.25, 24, 16), new THREE.MeshStandardMaterial({ color: 0x8fd0ff, emissive: 0x3080ff, emissiveIntensity: 0.6, transparent: true, opacity: 0.28, roughness: 0.2, depthWrite: false })); bubble.visible = false; scene.add(bubble);
 // Programs compile on first draw (and the GPU process links them asynchronously, so even renderer.compile() leaves a stall for the first
 // real frame). Draw everything hidden once into a 4×4 target: every pooled obstacle, pickup, orb, bubble, ghost and the gateway.
-const warmTarget = new THREE.WebGLRenderTarget(4, 4); const warmList = [];
-function warmUp(extra = null) {
+const warmTarget = new THREE.WebGLRenderTarget(4, 4), warmList = [];
+function warmUp() {
   warmList.length = 0; for (const list of Object.values(game.obstacles.pools)) for (const g of list) warmList.push(g); warmList.push(...game.obstacles.pickups, game.obstacles.power, bubble, game.ghost.group, journey.gate, game.sparks.mesh, game.crew.root, game.crew.marks, ...game.crew.meshes, game.obstacles.decals, ...world.shafts); if (river) warmList.push(river.mesh);
-  const tmp = extra ? new THREE.Group() : null; if (tmp) { for (const g of extra) { warmList.push(g); tmp.add(g); } scene.add(tmp); }
   const vis = warmList.map(g => g.visible); for (const g of warmList) { g.visible = true; g.traverse(o => { o.userData.fc = o.frustumCulled; o.frustumCulled = false; if (o.isInstancedMesh && !o.count) { o.count = 1; o.userData.none = true; } }); } // an empty instanced mesh would compile but never draw
-  const t0 = performance.now();
-  if (!usesComposer()) { renderer.setScissorTest(true); renderer.setScissor(0, 0, 4, 4); renderer.render(scene, camera); renderer.setScissorTest(false); } // screen programs differ from render-target ones
-  else { renderer.setRenderTarget(warmTarget); renderer.render(scene, camera); renderer.setRenderTarget(null); }
-  river?.draw(world.sky, true);
+  const t0 = performance.now(); drawHidden(camera); river?.draw(world.sky, true);
   warmList.forEach((g, i) => { g.visible = vis[i]; g.traverse(o => { o.frustumCulled = o.userData.fc ?? true; if (o.userData.none) { o.count = 0; o.userData.none = false; } }); });
-  if (tmp) { for (const g of extra) tmp.remove(g); scene.remove(tmp); }
   perf.note(`warm-up ${(performance.now() - t0).toFixed(1)} ms, ${renderer.info.programs?.length ?? '-'} programs`);
+}
+function drawHidden(eye) { // screen programs differ from render-target ones
+  if (usesComposer()) { renderer.setRenderTarget(warmTarget); renderer.render(scene, eye); renderer.setRenderTarget(null); }
+  else { renderer.setScissorTest(true); renderer.setScissor(0, 0, 4, 4); renderer.render(scene, eye); renderer.setScissorTest(false); }
 }
 const audio = new AudioEngine();
 await progress(70, 'Bouncing light around…');
@@ -121,8 +120,8 @@ await firstMaps; switchBiome(firstWorld);
 // Scenery only: the pickup's brightness is part of its measured contrast guarantee, so obstacle-kind materials are left alone.
 function emissiveBoost(on) { scene.traverse(o => { const m = o.material; if (!m || !m.emissive || !(m.emissiveIntensity > 0.5) || m.userData.hc === 'obstacle') return; if (m.userData.ei === undefined) m.userData.ei = m.emissiveIntensity; m.emissiveIntensity = m.userData.ei * (on ? 1.35 : 1); }); }
 // Per-tier scenery detail: the farthest parallax strip, ground cover and the wet-street mirror are the first things Low gives up.
-function setDetail() {
-  const B = world.biome; if (!B) return; const low = quality === 'low';
+function setDetail(B = world.biome) {
+  if (!B) return; const low = quality === 'low';
   for (let i = 0; i < B.layers.length; i++) { const a = B.layers[i].a; a.visible = !low || i < 2; const m = a.getObjectByName('mirror'); if (m) { m.visible = !low; } }
   B.cover.visible = !low; if (B.shade) B.shade.visible = !low; game.obstacles.decalsOn = !low;
   if (B.groundMat.userData.ground?.mirror) B.groundMat.transparent = !low;
@@ -194,23 +193,30 @@ addEventListener('resize', resize); resize();
 // ---- Journey ---------------------------------------------------------------------------------------------------
 // Shader programs differ between on-screen and render-target output (tone mapping lives in the shader), so compile under the target the tier renders to.
 const parallelCompile = WEBGPU || !!renderer.getContext().getExtension('KHR_parallel_shader_compile');
-async function compileFor(obj) { renderer.setRenderTarget(usesComposer() ? composer.readBuffer : null); try { parallelCompile ? await renderer.compileAsync(obj, camera, scene) : renderer.compile(obj, camera, scene); } finally { renderer.setRenderTarget(null); } }
+function compileFor(obj) { renderer.setRenderTarget(usesComposer() ? composer.readBuffer : null); try { if (parallelCompile) return renderer.compileAsync(obj, camera, scene); renderer.compile(obj, camera, scene); } finally { renderer.setRenderTarget(null); } } // the promise waits for the driver
+const idleSlot = () => new Promise(r => idle(r)), WARM = 9, warmEye = camera.clone(); warmEye.layers.set(WARM); // the camera layer of a world that is not on stage yet
 journey.gate.position.x = 900; // parked far away; warmUp() draws it hidden with everything else
 // Everything the swap needs, built on idle time: biome instance, obstacle pools, and compiled shaders. The swap itself is then a few scene ops.
 async function preparePending(id) {
   const inst = await prepareBiome(id);
   const pools = await new Promise(res => { const gen = game.obstacles.buildPools(inst); const step = () => { const r = gen.next(); r.done ? res(r.value) : idle(step); }; step(); });
-  const groups = [inst.root, ...Object.values(pools.pools).flat(), ...pools.shells];
-  const tmp = new THREE.Group(); for (const g of groups) { g.visible = true; tmp.add(g); } await compileFor(tmp); for (const g of groups) tmp.remove(g); // link programs without blocking (KHR_parallel_shader_compile)…
-  await new Promise(r => idle(r)); warmUp(groups); // …then draw everything once, hidden, in an idle slot: uploads + first draw, so the swap frame compiles nothing
-  for (const g of groups) if (g !== inst.root) g.visible = false;
-  await new Promise(r => idle(r)); const env = world.bakeEnvironment(pmrem, inst.def);
+  // Part by part, one per idle slot: link its programs without blocking, then draw it once out of sight, which uploads it. All together that took two frames.
+  setDetail(inst); const pooled = [...Object.values(pools.pools), pools.shells], parts = [...inst.root.children.map(c => [c]), ...pooled], root = new THREE.Group(), links = []; root.add(inst.root, ...pooled.flat()); // what this tier hides stays hidden, and Low's opaque road is another program
+  for (const g of pooled.flat()) g.visible = true;
+  for (const part of parts) { await idleSlot(); for (const g of part) links.push(compileFor(g)); }
+  await Promise.all(links); scene.traverse(o => { if (o.isLight) o.layers.enable(WARM); });
+  for (const part of parts) {
+    await idleSlot(); for (const g of part) g.traverse(o => { o.userData.fc = o.frustumCulled; o.frustumCulled = false; o.layers.enable(WARM); });
+    scene.add(root); drawHidden(warmEye); scene.remove(root); for (const g of part) g.traverse(o => { o.frustumCulled = o.userData.fc; o.layers.disable(WARM); });
+  }
+  root.clear(); for (const g of Object.values(pools.pools).flat()) g.visible = false; // the pickups' shells stay visible: their pickup hides them
+  await idleSlot(); const env = world.bakeEnvironment(pmrem, inst.def);
   return { inst, pools, env };
 }
 const journeyHooks = {
   prepare: preparePending,
   swap: p => { applyBiome(p.inst, p.pools, true, p.env); hud.message(p.inst.def.displayName, 1.6, false, true); },
-  discard: p => { p.env?.dispose(); if (p.pools) for (const g of Object.values(p.pools.pools).flat()) g.traverse(o => o.geometry?.dispose()); if (p.inst) disposeBiome(p.inst); },
+  discard: p => { p.env?.dispose(); if (p.pools) for (const g of [...Object.values(p.pools.pools).flat(), ...p.pools.shells]) g.traverse(o => o.geometry?.dispose()); if (p.inst) { for (const m of p.inst.hcClones?.values() ?? []) m.dispose(); disposeBiome(p.inst); } },
   hold: (v, exitX) => game.obstacles.hold(v, exitX), last: () => game.obstacles.spawner.last, accent: id => BIOMES[id].palette.accent,
 };
 game.on('state', s => { if (s === 'PLAYING' && game.prevState === 'COUNTDOWN') { if (game.journey) journey.begin(biome.def.id); else journey.end(journeyHooks); } else if (s === 'CRASHED' || s === 'MENU' || s === 'SELECT') journey.end(journeyHooks); });

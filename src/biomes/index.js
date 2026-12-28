@@ -54,7 +54,8 @@ export function dressGround(inst, shared, maps) {
 }
 
 // A misspelt M.something is undefined, and three quietly draws such a mesh plain white. This makes it an error in the console, which check.mjs reports.
-export function ownMaterial(inst, m) { if (!(inst.own ??= new Set([inst.groundMat, inst.laneMat, ...Object.values(inst.M).flatMap(v => v.isMaterial ? v : Object.values(v))])).has(m)) console.error(`${inst.def.id}: a mesh has a material that is not one of its world's`); }
+const materialsOf = inst => Object.values(inst.M).flatMap(v => v.isMaterial ? v : Object.values(v)).filter(m => m?.isMaterial); // M holds materials, lists and groups of them
+export function ownMaterial(inst, m) { if (!(inst.own ??= new Set([inst.groundMat, inst.laneMat, ...materialsOf(inst)])).has(m)) console.error(`${inst.def.id}: a mesh has a material that is not one of its world's`); }
 
 // 400 × 170 u of ground, z from 30 to −140. Subdivided only where the shader bends it: into cells of 2.5 u for hills, into much finer rows along the banks of a river.
 function groundPlane(surf) {
@@ -107,7 +108,8 @@ export function* buildBiome(def, shared) {
   }
   yield;
   for (const A of def.particles.ambient) { const a = makeAmbient(A, shared, R); inst.ambient.push(a); inst.root.add(a.pts); }
-  injectHC(inst.M.shade, 'decal'); inst.root.traverse(o => { if (o.material) for (const m of [].concat(o.material)) injectHC(m, 'scenery'); if (o.isMesh) ownMaterial(inst, o.material); }); // High-Contrast Mode hook (scenery fades)
+  injectHC(inst.M.shade, 'decal'); for (const m of materialsOf(inst)) injectHC(m, 'scenery'); // also those no mesh wears yet: the city's amber and green lamps compiled a program of their own in the middle of a run
+  inst.root.traverse(o => { if (o.material) for (const m of [].concat(o.material)) injectHC(m, 'scenery'); if (o.isMesh) ownMaterial(inst, o.material); }); // High-Contrast Mode hook (scenery fades)
   NOISE_LISTS[def.id] = endRecording(); return inst;
 }
 
@@ -119,7 +121,7 @@ export function* disposeBiomeChunked(inst, extraGeometries = []) {
   const objs = []; inst.root.traverse(o => objs.push(o)); inst.root.removeFromParent(); inst.root.clear(); let n = 0;
   for (const o of objs) { if (o.geometry) o.geometry.dispose(); if (o.material) for (const m of [].concat(o.material)) m.dispose(); if (++n % 25 === 0) yield; }
   for (const g of extraGeometries) { g.dispose(); if (++n % 25 === 0) yield; }
-  for (const v of Object.values(inst.M)) for (const m of [].concat(v)) if (m?.isMaterial) m.dispose();
+  for (const m of materialsOf(inst)) m.dispose();
   for (const t of inst.textures) { t.dispose(); if (++n % 5 === 0) yield; } inst.textures.clear();
   inst.groundMat.dispose(); inst.laneMat.dispose(); inst.M = null;
 }

@@ -92,6 +92,9 @@ export const CONFIG = {
   SHADOW_TAPS: 16,                   // samples inside a soft edge on High (Medium keeps three's five).
   SHADOW_BLUR: 0.11,                 // u. Radius of the soft edge across the light. On the ground a low sun stretches it, as it does in reality.
 
+  // ---- Leaves ----------------------------------------------------------------
+  GLOW_FOCUS: 9,                     // how closely the glow of a leaf seen against the sun follows the sun: higher = only the trees right beside it. Colour and strength: the leafy materials of each world.
+
   // ---- Performance ---------------------------------------------------------
   MAX_PIXEL_RATIO: 2, MOBILE_PIXEL_RATIO: 1.5, // caps; phones/tablets get the lower one (fill-rate is the bottleneck there)
   // Adaptive quality thresholds (dropped-frame ratio, cooldowns, render-scale steps) live in src/quality.js next to the policy.

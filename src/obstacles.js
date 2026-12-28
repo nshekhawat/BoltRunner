@@ -6,6 +6,7 @@ import { CONFIG as C } from './config.js';
 import { DEFS, Spawner, checkClearable, checkChunks, leadTime, REQUIRED_LEAD, timeToPlayer } from './spawn.js';
 import { PALETTES } from './palettes.js';
 import { injectHC } from './textures.js';
+import { ownMaterial } from './biomes/index.js';
 import { mergeStatic } from './merge.js';
 
 // Startup assertions: geometry and lead time must be provably fair, not eyeballed.
@@ -104,7 +105,7 @@ export class Obstacles {
 
   boostMaterials(root, inst) {
     const cache = (inst.hcClones ??= new Map());
-    root.traverse(o => { if (!o.isMesh || o.userData.outline) return; let c = cache.get(o.material); if (!c) { c = o.material.clone(); c.userData = { ...o.material.userData, hc: undefined }; c = injectHC(c, 'obstacle'); cache.set(o.material, c); } o.material = c; });
+    root.traverse(o => { if (!o.isMesh || o.userData.outline) return; let c = cache.get(o.material); if (!c) { ownMaterial(inst, o.material); c = o.material.clone(); c.userData = { ...o.material.userData, hc: undefined }; c = injectHC(c, 'obstacle'); cache.set(o.material, c); } o.material = c; });
   }
   // Build the pools for a biome instance. A generator (one archetype per step) so Journey can do it on idle time before the swap.
   *buildPools(inst) {

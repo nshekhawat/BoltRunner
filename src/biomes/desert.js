@@ -34,7 +34,7 @@ export default {
     const twigs = T.cardTexture(S, (g, n) => { const R = ctx.rnd(5); for (let i = 0; i < 90; i++) { const v = 90 + R() * 90; g.strokeStyle = `rgb(${v * 1.25 | 0},${v | 0},${v * 0.62 | 0})`; g.lineWidth = 1 + R() * 1.8; g.beginPath(); const a = R() * 6.28, r = n * 0.46; g.moveTo(n / 2 + Math.cos(a) * r, n / 2 + Math.sin(a) * r); g.quadraticCurveTo(R() * n, R() * n, n / 2 + Math.cos(a + 2 + R()) * r * R(), n / 2 + Math.sin(a + 2 + R()) * r * R()); g.stroke(); } }, [150, 120, 75]);
     const grass = T.cardTexture(S, (g, n) => { const R = ctx.rnd(9); for (let i = 0; i < 60; i++) { const v = 120 + R() * 80, x = n * (0.3 + R() * 0.4); g.strokeStyle = `rgb(${v * 1.12 | 0},${v * 0.95 | 0},${v * 0.55 | 0})`; g.lineWidth = 1.5 + R() * 2.5; g.beginPath(); g.moveTo(x, n); g.quadraticCurveTo(x + (R() - 0.5) * 30, n * 0.5, x + (R() - 0.5) * n * 0.9, n * (0.05 + R() * 0.5)); g.stroke(); } }, [170, 145, 85]); yield;
     return {
-      rock: std({ map: rockMap, normalMap: rockNormal, roughness: 0.95, metalness: 0 }), grass: ctx.leafy(grass, { wind: 0.09 }),
+      rock: std({ map: rockMap, normalMap: rockNormal, roughness: 0.95, metalness: 0 }), grass: ctx.leafy(grass, { wind: 0.09, glow: [1.1, 1.25, 0.4] }), // dry stalks: straw rather than green
       cactus: std({ map: cactusMap, roughness: 0.72 }), spine: std({ color: 0xf5f0d0, roughness: 0.9 }), flower: std({ color: 0xff6aa0, emissive: 0x802040, emissiveIntensity: 0.3 }),
       feather: std({ color: 0x3a2a24, roughness: 0.9 }), skin: std({ color: 0xd86a50, roughness: 0.7 }), beak: std({ color: 0xf0d080, roughness: 0.6 }),
       vent: std({ map: ST.metalMap, roughnessMap: ST.metalRough, normalMap: ST.metalNormal, color: 0x8a8f98, roughness: 1, metalness: 0.9 }),

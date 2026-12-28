@@ -2,6 +2,7 @@
 import { computeNoise } from '../noise.js';
 import { TILE, scatter, dome, warp, rgb, rutAt, shoulderAt, treadAt, step, mix, clamp, noiseWH } from '../ground.js';
 const LEAF = [[164, 116, 66], [138, 104, 66], [182, 146, 84], [116, 88, 62], [150, 96, 58]]; // fallen leaves on the forest floor
+const GLOW = [1.5, 2.6, 0.4]; // sunlight through green leaves is yellow-green
 const PH = { hemiI: 0.3, env: 0.95, cloud: 0xe8f0d0, cover: 0.55 };
 function tree(ctx, M, h, i) { // buttressed trunk, a few limbs, layered crowns of leaf cards
   const { prim: P, geo: G } = ctx, g = P.group(), R = ctx.rnd(i * 37 + 5); g.add(P.cyl(0.24, 0.55, h, M.bark, 0, h / 2, 0, 9), P.cone(1.1, 1.8, M.bark, 0, 0.8, 0, 7));
@@ -39,10 +40,10 @@ export default {
     const fall = canvasTexture(64, (x, y, u, v) => { const streak = 0.6 + 0.4 * Math.sin(u * 40 + v * 3); return [230, 240, 255, clamp255(streak * 210 * (0.6 + 0.4 * Math.sin(v * 12)))]; });
     return {
       stone: std({ map: stoneMap, normalMap: stoneNormal, roughness: 0.95 }), moss: std({ map: mossMap, color: 0xe8ffc8, normalMap: stoneNormal, roughness: 1 }),
-      bark: std({ map: barkMap, normalMap: barkNormal, roughness: 0.9 }), canopy: [ctx.leafy(leafA, { wind: 0.16 }), ctx.leafy(leafB, { wind: 0.16, color: 0xd8e8b0 })], ivy: ctx.leafy(leafB, { wind: 0.02, color: 0xc8dca8 }),
+      bark: std({ map: barkMap, normalMap: barkNormal, roughness: 0.9 }), canopy: [ctx.leafy(leafA, { wind: 0.16, glow: GLOW }), ctx.leafy(leafB, { wind: 0.16, color: 0xd8e8b0, glow: GLOW })], ivy: ctx.leafy(leafB, { wind: 0.02, color: 0xc8dca8, glow: GLOW }),
       hill: [0xffffff, 0xe8f0e0, 0xd8e8d8].map(c => std({ color: c, roughness: 1, map: mossMap, normalMap: stoneNormal, vertexColors: true })),
       water: std({ map: fall, color: 0xdff4ff, emissive: 0x88b0c0, emissiveIntensity: 0.3, transparent: true, opacity: 0.85, roughness: 0.3 }),
-      fern: ctx.leafy(frond, { wind: 0.07, color: 0xb0a890 }),
+      fern: ctx.leafy(frond, { wind: 0.07, color: 0xb0a890, glow: GLOW }),
       log: std({ map: barkMap, normalMap: barkNormal, roughness: 0.9 }),
       idol: std({ map: stoneMap, normalMap: stoneNormal, color: 0xb0a890, roughness: 0.9 }), idolEye: std({ color: 0xffc040, emissive: 0xffa020, emissiveIntensity: 1.5 }),
       parrot: [0xff3030, 0x30a0ff, 0xffd020].map(c => std({ color: c, roughness: 0.7 })), beak: std({ color: 0x303030, roughness: 0.6 }),

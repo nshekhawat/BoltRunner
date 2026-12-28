@@ -27,7 +27,7 @@ export default {
     const iceMap = canvasTexture(S, (x, y) => { const h = iceN[y * S + x], crack = Math.abs(h - 0.5) < 0.012 ? 0.6 : 1; return [clamp255(170 * crack), clamp255(mix(210, 235, h) * crack), clamp255(255 * crack)]; }); yield;
     return {
       rock: std({ map: rockMap, normalMap: rockNormal, roughness: 0.95 }), snow: std({ color: 0xeef3fa, normalMap: snowNormal, roughness: 0.85 }), snowDrift: std({ color: 0xe2eaf4, normalMap: snowNormal, roughness: 0.95 }),
-      pine: ctx.leafy(needles, { wind: 0.05, alphaTest: 0.4 }), bark: std({ color: 0x4a3626, roughness: 0.9 }),
+      pine: ctx.leafy(needles, { wind: 0.05, alphaTest: 0.4, glow: [0.3, 0.56, 0.85] }), bark: std({ color: 0x4a3626, roughness: 0.9 }), // needles let little light through, and it is cooler than through leaves
       peak: [0xffffff, 0xf0f4ff].map(c => std({ color: c, map: rockMap, normalMap: rockNormal, roughness: 1, vertexColors: true })),
       ice: std({ map: iceMap, color: 0xcfe8ff, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.85 }),
       iceSolid: std({ map: iceMap, color: 0xb8dcff, roughness: 0.2 }),

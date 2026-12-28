@@ -70,7 +70,7 @@ const GROUND_MAPS = lane => `
   diffuseColor.rgb *= mix(gC.rgb * (1.0 - uDamp * gDamp), gC.rgb * uWetTint * 2.0, gShine); ${lane ? 'diffuseColor.a *= gC.a;' : ''}`;
 const put = (src, at, code, after = true) => { if (!src.includes(at)) console.error(`shader hook missing: ${at}`); return src.replace(at, after ? at + code : code + at); }; // a three upgrade that renames a chunk must be loud
 function patch(shader, material, kind) {
-  const U = shader.uniforms, wind = material.userData.wind ?? 0, lit = !!material.isMeshStandardMaterial, ground = kind === 'ground' || kind === 'lane', G = material.userData.ground ?? {};
+  const U = shader.uniforms, wind = material.userData.wind ?? 0, glow = material.userData.glow, lit = !!material.isMeshStandardMaterial, ground = kind === 'ground' || kind === 'lane', G = material.userData.ground ?? {};
   Object.assign(U, { uDesat: kind === 'obstacle' ? HC.zero : HC.desat, uSat: kind === 'obstacle' ? HC.sat : HC.zero, uFogColor: ATM.fogColor, uFogSun: ATM.fogSun, uSunDir: ATM.sunDir, uFogDensity: ATM.density, uTime: ATM.time });
   let v = put(shader.vertexShader, 'void main() {', 'varying vec3 vWPos; uniform float uTime;\n', false), f = put(shader.fragmentShader, 'void main() {', 'varying vec3 vWPos; uniform float uDesat, uSat, uFogDensity; uniform vec3 uFogColor, uFogSun, uSunDir;\n', false);
   if (!material.isSpriteMaterial) v = put(v, '#include <project_vertex>', `
@@ -84,6 +84,17 @@ function patch(shader, material, kind) {
   if (wind) f = put(f, '#include <normal_fragment_begin>', '\n normal = normalize(vNormal); nonPerturbedNormal = normal;'); // cards carry hand-set volume normals: never flip them on back faces
   if (lit && !ground) f = put(f, '#include <opaque_fragment>', `
     outgoingLight = mix(outgoingLight * mix(0.42, 1.0, smoothstep(-0.05, 0.7, abs(vWPos.y))), outgoingLight, clamp(dot(totalEmissiveRadiance, vec3(1.0)), 0.0, 1.0));\n`, false); // contact occlusion: things darken where they meet the ground
+  // Leaf glow: seen against the sun, a leaf lets light through. Strongest around the sun, on the rim of a crown (its normals point away from its middle) and on the
+  // outer leaves (vertex colour, part of diffuseColor). directLight still holds the sun, shadow included: the directional lights are the last ones three works through.
+  if (glow) {
+    U.uGlow = { value: new THREE.Vector3(...glow) }; f = put(f, 'void main() {', 'uniform vec3 uGlow;\n', false);
+    f = put(f, '#include <lights_fragment_begin>', `
+      { float lG = pow(max(dot(normalize(vWPos - cameraPosition), uSunDir), 0.0), ${C.GLOW_FOCUS.toFixed(1)}), lE = 1.0 - abs(dot(normal, geometryViewDir));
+        #ifndef USE_SHADOWMAP
+          lG *= 0.45; // Low has no shadows, so nothing keeps the light from the inside of a crown: without this the whole tree lights up
+        #endif
+        reflectedLight.directDiffuse += directLight.color * diffuseColor.rgb * uGlow * (lG * (0.15 + 0.85 * lE * lE) * smoothstep(0.0, 0.08, uSunDir.y)); }`);
+  }
   if (ground) {
     const lane = kind === 'lane';
     Object.assign(U, { uNoise: ATM.noise, uScroll: ATM.scroll, uRelief: { value: G.relief ?? 0 }, uLevels: { value: new THREE.Vector2(...G.levels) }, uLane: { value: new THREE.Vector4(WET.laneZ, G.width ?? 1, ...(G.turn ?? WET.turn)) }, uDamp: { value: G.damp ?? 0 }, uWetTint: { value: new THREE.Color(G.wetTint ?? 0x808080) }, uMirror: { value: G.mirror ?? 0 } });
@@ -119,11 +130,11 @@ function patch(shader, material, kind) {
   #endif`));
   shader.vertexShader = v; shader.fragmentShader = f;
 }
-// kind: 'scenery' | 'obstacle' | 'ground' | 'lane' | 'decal' (occlusion: a dark patch on the ground). userData.wind = sway amplitude (needs uv.y = 0 at the root), userData.ground = { relief, levels, damp, wetTint, mirror, width }.
+// kind: 'scenery' | 'obstacle' | 'ground' | 'lane' | 'decal' (occlusion: a dark patch on the ground). userData.wind = sway amplitude (needs uv.y = 0 at the root), userData.glow = [r, g, b], the colour and strength of light through the leaves, userData.ground = { relief, levels, damp, wetTint, mirror, width }.
 export function injectHC(material, kind = 'scenery') {
   if (material.isShaderMaterial || material.isSpriteMaterial || material.userData.hc) return material;
   material.userData.hc = kind; material.onBeforeCompile = s => patch(s, material, kind);
-  material.customProgramCacheKey = () => `atm|${kind}|${material.userData.wind ?? 0}|${material.userData.ground?.mirror ? 1 : 0}`; material.needsUpdate = true; return material;
+  material.customProgramCacheKey = () => `atm|${kind}|${material.userData.wind ?? 0}|${material.userData.glow ? 1 : 0}|${material.userData.ground?.mirror ? 1 : 0}`; material.needsUpdate = true; return material;
 }
 
 // ---- Noise (see noise.js: pure, cached, Worker-prefetched) ----------------

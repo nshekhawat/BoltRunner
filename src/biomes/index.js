@@ -28,7 +28,7 @@ function makeCtx(shared, inst) {
   const track = t => { inst.textures.add(t); return t; };
   return {
     THREE, prim, geo, shared, S: 256, viewDir: new THREE.Vector3(...C.CAMERA_LOOK).sub(new THREE.Vector3(...C.CAMERA_POS)).normalize(), // chase-camera view direction (face decor toward it)
-    leafy: (map, o = {}) => { const { wind = 0.05, ...r } = o, m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, vertexColors: true, ...r }); m.userData.wind = wind; return m; }, // foliage card material
+    leafy: (map, o = {}) => { const { wind = 0.05, glow, ...r } = o, m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, vertexColors: true, ...r }); m.userData.wind = wind; if (glow) m.userData.glow = glow; return m; }, // foliage card material. glow: colour of the sunlight that comes through the leaves
     puffy: (color, opacity = 0.5) => new THREE.MeshBasicMaterial({ map: shared.textures.smoke, color, opacity, transparent: true, depthWrite: false, side: THREE.DoubleSide }), // steam / dust
     std: o => new THREE.MeshStandardMaterial(o), basic: o => new THREE.MeshBasicMaterial(o),
     tex: { canvasTexture: (...a) => track(canvasTexture(...a)), cardTexture: (...a) => track(cardTexture(...a)), heightToNormal: (...a) => track(heightToNormal(...a)), clone: t => { const c = new THREE.CanvasTexture(t.image); c.wrapS = t.wrapS; c.wrapT = t.wrapT; c.colorSpace = t.colorSpace; c.anisotropy = t.anisotropy; c.repeat.copy(t.repeat); return track(c); }, makeNoiseTexture, fbm, smooth, clamp255, mix },
@@ -52,6 +52,9 @@ export function dressGround(inst, shared, maps) {
   for (const [mat, m] of [[inst.groundMat, maps.ground], [inst.laneMat, maps.lane]]) for (const [slot, key] of [['map', 'color'], ['normalMap', 'normal'], ['roughnessMap', 'pack']]) { const old = mat[slot]; if (old) { old.dispose(); inst.textures.delete(old); } mat[slot] = make(m, key); }
   inst.groundSize = maps.ground.w; inst.wetAt = makeWetAt(inst.def, maps, shared.slow);
 }
+
+// A misspelt M.something is undefined, and three quietly draws such a mesh plain white. This makes it an error in the console, which check.mjs reports.
+export function ownMaterial(inst, m) { if (!(inst.own ??= new Set([inst.groundMat, inst.laneMat, ...Object.values(inst.M).flatMap(v => v.isMaterial ? v : Object.values(v))])).has(m)) console.error(`${inst.def.id}: a mesh has a material that is not one of its world's`); }
 
 // Build a biome instance. A generator: each `yield` is a safe point to give the frame back (Journey builds on idle time).
 export function* buildBiome(def, shared) {
@@ -94,7 +97,7 @@ export function* buildBiome(def, shared) {
   }
   yield;
   for (const A of def.particles.ambient) { const a = makeAmbient(A, shared, R); inst.ambient.push(a); inst.root.add(a.pts); }
-  injectHC(inst.M.shade, 'decal'); inst.root.traverse(o => { if (o.material) for (const m of [].concat(o.material)) injectHC(m, 'scenery'); }); // High-Contrast Mode hook (scenery fades)
+  injectHC(inst.M.shade, 'decal'); inst.root.traverse(o => { if (o.material) for (const m of [].concat(o.material)) injectHC(m, 'scenery'); if (o.isMesh) ownMaterial(inst, o.material); }); // High-Contrast Mode hook (scenery fades)
   NOISE_LISTS[def.id] = endRecording(); return inst;
 }
 

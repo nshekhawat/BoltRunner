@@ -9,7 +9,7 @@ export default {
   dayNight: [ // pink dawn, bright noon, lavender dusk, deep-blue aurora night
     { ...PH, top: 0x7080b8, horizon: 0xf8c8c0, fog: 0xe0d0d8, sun: 0xffd0b8, sunI: 1.3, hemiSky: 0xc0c8f0, hemiGround: 0x907888, elev: 0.14, stars: 0.1, eyeLight: 2, trail: 1.0, cloud: 0xffe0d8 },
     { ...PH, top: 0x2a68b8, horizon: 0xa8cbe8, fog: 0xc2d8ea, sun: 0xffe6c8, sunI: 2.9, hemiSky: 0xc0e0ff, hemiGround: 0x8090a0, hemiI: 0.3, env: 0.85, elev: 0.42, stars: 0, eyeLight: 0, trail: 0.8 },
-    { ...PH, top: 0x3a3070, horizon: 0xe0a0c0, fog: 0xb0a0c0, sun: 0xffb8d0, sunI: 1.2, hemiSky: 0x9080c0, hemiGround: 0x605070, elev: 0.1, stars: 0.3, eyeLight: 4, trail: 1.1, cloud: 0xf0c0d8 },
+    { ...PH, top: 0x4a96dc, horizon: 0xff9a5e, fog: 0xd4a4ac, sun: 0xffb06c, sunI: 3.2, hemiSky: 0x9cb0dc, hemiGround: 0x806878, hemiI: 0.4, env: 0.95, elev: 0.18, sunAz: 0.5, stars: 0, eyeLight: 3, trail: 1.1, cloud: 0xffa8b0 },
     { ...PH, top: 0x030616, horizon: 0x1a2c5a, fog: 0x1a2440, sun: 0xa0b8ff, sunI: 0.5, hemiSky: 0x304880, hemiGround: 0x101828, hemiI: 0.4, env: 0.2, elev: -0.3, stars: 1, eyeLight: 6, trail: 1.6, aurora: 1, cloud: 0x203050 },
   ],
 

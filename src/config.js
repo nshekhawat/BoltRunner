@@ -78,6 +78,11 @@ export const CONFIG = {
   VOLUME: 0.5,           // Default master volume (0..1).
   MUSIC_BPM: 128,        // Fallback tempo; each biome names a music preset in audio.js (tempo, voice, key) nudged up with speed.
 
+  // ---- Look ----------------------------------------------------------------
+  GRADE_COOL: [-0.08, 0.0, 0.14],   // split toning: tint multiplied into the shadows (r, g, b), fading out toward the highlights …
+  GRADE_WARM: [0.07, 0.0, -0.12],    // … and into the highlights, fading out toward pure white. Both are close to neutral in brightness.
+  BLOOM: 0.12,                       // glow added per blur level (High only). What may glow is set by each world's bloomThreshold.
+
   // ---- Performance ---------------------------------------------------------
   MAX_PIXEL_RATIO: 2, MOBILE_PIXEL_RATIO: 1.5, // caps; phones/tablets get the lower one (fill-rate is the bottleneck there)
   // Adaptive quality thresholds (dropped-frame ratio, cooldowns, render-scale steps) live in src/quality.js next to the policy.

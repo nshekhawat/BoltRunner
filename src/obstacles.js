@@ -130,9 +130,10 @@ export class Obstacles {
     return old;
   }
   // Contrast guarantee. The plate is a light or dark tint of the complement hue depending on what is actually behind the pickup lane:
-  // display luminance > 0.18 → near-black plate, else near-white plate (with hysteresis). Either way the median footprint pixel clears 4.5:1.
-  // Pure black or white plate: at the crossover luminance (~0.18) only the extremes reach 4.5:1, so the complement hue lives on the rim sprite and the beam.
-  setBackgroundLuminance(l) { this.sceneL = l; this.plateDark = l > 0.18; this.plateTarget.setScalar(this.plateDark ? 0 : 1); }
+  // display luminance > 0.176 → near-black plate, else near-white plate (with hysteresis). Either way the median footprint pixel clears 4.5:1.
+  // Pure black or white plate: at the crossover luminance (~0.176) only the extremes reach 4.5:1, so the complement hue lives on the rim sprite and the beam.
+  // White is 6, not 1: the tone curve turns 1 into light grey (0.76), which cannot reach 4.5:1 there.
+  setBackgroundLuminance(l) { this.sceneL = l; this.plateDark = l > 0.176; this.plateTarget.setScalar(this.plateDark ? 0 : 6); }
   applyPlate(dt) { this.haloMat.color.lerp(this.plateTarget, dt === 0 ? 1 : Math.min(1, dt * 3)); }
   // Reads a 6×6 block of the freshly rendered frame at the lane ahead. Non-blocking: readPixels goes into a pixel-pack buffer and
   // pollBackground() collects it once the GPU fence signals, so the pipeline never stalls. Skipped when anything sits on the sample spot.

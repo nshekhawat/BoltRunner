@@ -13,11 +13,11 @@ export default {
   id: 'jungle', displayName: 'Temple Jungle', tagline: 'Mossy ruins, fireflies and golden light',
   palette: { sky: 0x9fd0b0, fog: 0x86a888, ground: 0x4a6a3a, accent: 0xffc040, rim: 0xfff0b0, obstacleTints: [0xffffff, 0xe8f0d8, 0xd8e8c8] },
   lighting: { keyColor: 0xfff0c0, keyIntensity: 1.6, hemiSky: 0x80c080, hemiGround: 0x203020, fogDensity: 0.0125, exposure: 1.05, bloomThreshold: 1.3, sunAz: -0.75 },
-  startPhase: 1,
+  startPhase: 2,
   dayNight: [ // misty dawn, bright noon with god-rays, golden dusk, blue-green night full of fireflies
-    { ...PH, top: 0x6a90a8, horizon: 0xd0e0c0, fog: 0xa8c0a8, sun: 0xffe0c0, sunI: 1.1, hemiSky: 0xa0c0b0, hemiGround: 0x304030, elev: 0.18, stars: 0, shafts: 0.6, eyeLight: 2, trail: 1.0 },
+    { ...PH, top: 0x6a90a8, horizon: 0xd0e0c0, fog: 0xa8c0a8, sun: 0xffe0c0, sunI: 1.1, hemiSky: 0xa0c0b0, hemiGround: 0x304030, env: 1.08, elev: 0.18, stars: 0, shafts: 0.6, eyeLight: 2, trail: 1.0 },
     { ...PH, top: 0x3f8fb8, horizon: 0xcfe0c0, fog: 0xa9c0a0, sun: 0xffedc0, sunI: 3.3, hemiSky: 0x90d090, hemiGround: 0x203820, hemiI: 0.55, elev: 0.75, stars: 0, shafts: 0.22, eyeLight: 0, trail: 0.8 },
-    { ...PH, top: 0x4a3a6a, horizon: 0xf0a860, fog: 0x8a7860, sun: 0xffb860, sunI: 1.3, hemiSky: 0xa08070, hemiGround: 0x302818, elev: 0.1, stars: 0.2, shafts: 0.8, eyeLight: 3, trail: 1.1, cloud: 0xffc890 },
+    { ...PH, top: 0x4090d4, horizon: 0xff8830, fog: 0xc08c68, sun: 0xffa84c, sunI: 3.6, hemiSky: 0x88a4d0, hemiGround: 0x40341c, hemiI: 0.4, elev: 0.2, sunAz: 0.5, stars: 0, shafts: 0.8, eyeLight: 2, trail: 1.1, cloud: 0xffa098 },
     { ...PH, top: 0x040c12, horizon: 0x10302a, fog: 0x0c1c18, sun: 0x8fb8c0, sunI: 0.4, hemiSky: 0x204838, hemiGround: 0x081008, hemiI: 0.35, env: 0.12, elev: -0.3, stars: 0.9, shafts: 0, eyeLight: 7, trail: 1.6, cloud: 0x102820 },
   ],
 

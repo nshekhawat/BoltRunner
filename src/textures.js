@@ -141,7 +141,7 @@ export function makeSharedMaterials() {
   return {
     textures: { noise, smoke, puff, shaft, dot, disc, streak: streakTex, metalMap, metalRough, metalNormal, paintRough, paintNormal },
     paint, blobMap: dot,
-    robotMetal: std({ map: metalMap, roughnessMap: metalRough, normalMap: metalNormal, normalScale: new THREE.Vector2(0.12, 0.12), color: 0xdde2ea, roughness: 1, metalness: 0.95 }),
+    robotMetal: std({ map: metalMap, roughnessMap: metalRough, normalMap: metalNormal, normalScale: new THREE.Vector2(0.12, 0.12), color: 0xdde2ea, roughness: 0.55, metalness: 0.95 }),
     robotAccent: std({ map: paint(255, 138, 61, 48), roughnessMap: paintRough, normalMap: paintNormal, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 1, metalness: 0.15 }),
     robotDark: std({ color: 0x1d2128, roughness: 0.55, metalness: 0.35 }),
     robotGlass: std({ color: 0x05070a, roughness: 0.06, metalness: 0.4 }),

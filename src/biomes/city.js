@@ -21,7 +21,7 @@ export default {
   dayNight: [ // dawn (grey-blue), noon (overcast), dusk (purple), night (deep blue, neon rules)
     { ...PH, top: 0x3a4a78, horizon: 0xc09090, fog: 0x585070, sun: 0xffd0b0, sunI: 1.0, hemiSky: 0x8090c0, hemiGround: 0x403040, elev: 0.1, stars: 0.1, eyeLight: 3, trail: 1.0 },
     { ...PH, top: 0x6a7898, horizon: 0xb0b8c8, fog: 0x8a90a0, sun: 0xe8ecf4, sunI: 1.3, hemiSky: 0xb0b8d0, hemiGround: 0x505060, hemiI: 0.6, elev: 0.7, stars: 0, eyeLight: 1, trail: 0.8, cloud: 0xc8ccd8 },
-    { ...PH, top: 0x261a4e, horizon: 0xd0507a, fog: 0x3a2050, sun: 0xffa0c0, sunI: 0.9, hemiSky: 0x6040a0, hemiGround: 0x301838, elev: 0.08, stars: 0.3, eyeLight: 6, trail: 1.3 },
+    { ...PH, top: 0x2f74c0, horizon: 0xff7436, fog: 0x8a5c66, sun: 0xff984e, sunI: 2.6, hemiSky: 0x7088c8, hemiGround: 0x3a2838, hemiI: 0.4, elev: 0.18, sunAz: 0.5, stars: 0, eyeLight: 5, trail: 1.3, cloud: 0xff8aa0, cover: 0.65 },
     { ...PH, top: 0x0a0f24, horizon: 0x43385e, fog: 0x2c2c48, sun: 0xb4c4ff, sunI: 2.0, hemiSky: 0x3040a0, hemiGround: 0x180c28, hemiI: 0.7, env: 1.3, elev: -0.3, stars: 0.12, eyeLight: 7, trail: 1.6 },
   ],
 

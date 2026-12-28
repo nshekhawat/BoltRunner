@@ -12,11 +12,11 @@ export default {
   id: 'desert', displayName: 'Sunset Canyon', tagline: 'Dust, mesas and a big orange sun',
   palette: { sky: 0x8fbde8, fog: 0xd2c0a4, ground: 0xd8a878, accent: 0xff8a3d, rim: 0x1a1020, obstacleTints: [0xffffff, 0xf0d8c8, 0xd8c0b0] },
   lighting: { keyColor: 0xfff0d0, keyIntensity: 2.0, hemiSky: 0xbfdfff, hemiGround: 0xc9915a, fogDensity: 0.0085, exposure: 1.0, bloomThreshold: 1.3, sunAz: 0.12 },
-  startPhase: 0,
+  startPhase: 2,
   dayNight: [ // dawn, noon, dusk, night
-    { ...PH, top: 0x4a74b8, horizon: 0xf2b27c, fog: 0xe0a676, sun: 0xffb469, sunI: 3.4, hemiSky: 0xb0b8ff, hemiGround: 0xa07050, elev: 0.2, stars: 0, eyeLight: 1,  trail: 1.0, cloud: 0xffd0b8 },
+    { ...PH, top: 0x4a74b8, horizon: 0xf2b27c, fog: 0xe0a676, sun: 0xffb469, sunI: 3.8, hemiSky: 0xb0b8ff, hemiGround: 0xa07050, elev: 0.2, stars: 0, eyeLight: 1,  trail: 1.0, cloud: 0xffd0b8 },
     { ...PH, top: 0x1e5fc8, horizon: 0x8fbde8, fog: 0xd2c0a4, sun: 0xfff0d0, sunI: 3.2, hemiSky: 0xbfdfff, hemiGround: 0xc9915a, hemiI: 0.55, env: 0.6, elev: 0.8, stars: 0, eyeLight: 0, trail: 0.8, cloud: 0xffffff },
-    { ...PH, top: 0x3a2f7a, horizon: 0xf08a50, fog: 0xd89468, sun: 0xffb070, sunI: 3.0, hemiSky: 0x9070c0, hemiGround: 0xa06040, elev: 0.12, stars: 0.2, eyeLight: 2,  trail: 1.0, cloud: 0xffb890 },
+    { ...PH, top: 0x3f8ed8, horizon: 0xff7e2a, fog: 0xd8957a, sun: 0xffa04a, sunI: 4.2, hemiSky: 0x8ea6e0, hemiGround: 0xa8683c, hemiI: 0.45, elev: 0.2, sunAz: 0.5, stars: 0, eyeLight: 2, trail: 1.0, cloud: 0xff9a9a, cover: 0.55 },
     { ...PH, top: 0x050818, horizon: 0x18244e, fog: 0x121a36, sun: 0x8fa8ff, sunI: 0.5, hemiSky: 0x2a3a70, hemiGround: 0x101020, hemiI: 0.3, env: 0.12, elev: -0.35, stars: 1, shafts: 0, eyeLight: 8, trail: 1.6, cloud: 0x1e2a50 },
   ],
 

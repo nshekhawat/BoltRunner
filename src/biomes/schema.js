@@ -4,7 +4,8 @@
 
 export const ARCHETYPES = ['small', 'tall', 'wide', 'flyer', 'hazard', 'chaser'];
 
-// One lighting preset. dayNight has four of these: [dawn, noon, dusk, night].
+// One lighting preset. dayNight has four of these: [dawn, noon, dusk, night]. Optional numbers: aurora, cover (cloud amount) and sunAz, the sun's
+// azimuth in this mood (default: lighting.sunAz). The camera looks along 0.71 rad and sees about 0.02 to 1.40, so 0.5 puts the sun in frame.
 export const PHASE = { top: 'number', horizon: 'number', fog: 'number', sun: 'number', sunI: 'number', hemiSky: 'number', hemiGround: 'number', hemiI: 'number', env: 'number', elev: 'number', stars: 'number', shafts: 'number', eyeLight: 'number', trail: 'number', cloud: 'number' };
 
 const OBSTACLE = { makeMesh: 'function', impact: 'string' };

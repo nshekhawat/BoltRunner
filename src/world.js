@@ -5,15 +5,21 @@ import { CONFIG as C } from './config.js';
 import { PHASE } from './biomes/schema.js';
 import { HC, ATM } from './textures.js';
 
-const COLOR_KEYS = ['top', 'horizon', 'fog', 'sun', 'hemiSky', 'hemiGround', 'cloud'], NUM_KEYS = [...Object.keys(PHASE).filter(k => !COLOR_KEYS.includes(k)), 'aurora', 'cover']; // aurora and cover (cloud amount) are optional in presets (default 0)
-const toState = p => { const s = {}; for (const k of COLOR_KEYS) s[k] = new THREE.Color(p[k]); for (const k of NUM_KEYS) s[k] = p[k] ?? 0; return s; }; // also clones a state
+const COLOR_KEYS = ['top', 'horizon', 'fog', 'sun', 'hemiSky', 'hemiGround', 'cloud'], NUM_KEYS = [...Object.keys(PHASE).filter(k => !COLOR_KEYS.includes(k)), 'aurora', 'cover', 'sunAz']; // aurora and cover (cloud amount) are optional in presets (default 0)
+const toState = (p, az) => { const s = {}; for (const k of COLOR_KEYS) s[k] = new THREE.Color(p[k]); for (const k of NUM_KEYS) s[k] = p[k] ?? 0; s.sunAz = p.sunAz ?? az ?? -0.8; return s; }; // also clones a state. az: the world's own sun azimuth, for presets that do not set one
+const preset = (def, i) => toState(def.dayNight[i], def.lighting.sunAz);
 
 const SKY_VERT = `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`;
-const SKY_FRAG = `uniform vec3 top, horizon, sunColor, sunDir, cloudColor, fogTint, ground; uniform float stars, aurora, time, uDesat, cover, disc, lower; uniform sampler2D noise; varying vec3 vDir;
+const SKY_FRAG = `uniform vec3 top, horizon, sunColor, sunDir, cloudColor, fogTint, fogSun, ground; uniform float stars, aurora, time, uDesat, cover, disc, lower; uniform sampler2D noise; varying vec3 vDir;
 void main(){
   vec3 d = normalize(vDir); float h = clamp(d.y, 0.0, 1.0), s = max(dot(d, sunDir), 0.0);
+  float low = smoothstep(0.42, 0.18, sunDir.y) * smoothstep(-0.05, 0.05, sunDir.y);      // 1 while the sun is up but close to the horizon
+  float side = 0.5 + 0.5 * dot(normalize(d.xz + 1e-4), normalize(sunDir.xz + 1e-4));     // 1 toward the sun, 0 with the back to it
+  vec3 hz = mix(horizon, mix(mix(top, cloudColor, 0.62), horizon, smoothstep(0.1, 0.8, side)), low); // opposite the sun the horizon is pink: off screen, but it is what the robot's metal mirrors
   vec3 col = mix(horizon, top, 1.0 - exp(-h * 3.2));                                     // optical depth falls off fast above the horizon
-  col += sunColor * (pow(s, 5.0) * 0.16 + pow(s, 48.0) * 0.35) * (1.0 - 0.5 * h);        // forward scattering around the sun
+  vec3 pale = mix(hz, vec3(dot(hz, vec3(0.35, 0.45, 0.2))) * vec3(1.18, 1.0, 0.82), 0.62); // sunset: orange, then a pale warm band, then clear blue. Mixing orange straight into blue would give purple
+  col = mix(col, mix(mix(hz, pale, smoothstep(0.0, 0.1, h)), top, smoothstep(0.045, 0.23, h)), low);
+  col += sunColor * (pow(s, 5.0) * 0.16 * (1.0 - 0.5 * low) + pow(s, 48.0) * 0.35 + pow(s, 900.0) * 0.9 * low) * (1.0 - 0.5 * h); // forward scattering around the sun
   vec3 moonDir = normalize(vec3(0.62, 0.42, -0.66)); float m = max(dot(d, moonDir), 0.0);
   if (stars > 0.01) {
     vec3 g = d * 110.0, c = floor(g), o = fract(g) - 0.5; float r = fract(sin(dot(c, vec3(12.9898, 78.233, 37.719))) * 43758.5453), r2 = fract(r * 917.3);
@@ -26,15 +32,18 @@ void main(){
     float a = smoothstep(0.03, 0.18, d.y) * smoothstep(0.95, 0.5, d.y) * (pow(band, 4.0) * 0.7 + pow(band2, 6.0) * 0.5);
     col += mix(vec3(0.2, 1.0, 0.55), vec3(0.65, 0.3, 1.0), 0.5 + 0.5 * sin(d.x * 3.0 + time * 0.1)) * a * aurora;
   }
-  col += sunColor * smoothstep(0.99955, 0.9998, s) * 9.0 * disc;
+  col += mix(sunColor * 9.0, mix(sunColor * 2.2, vec3(3.2, 2.5, 1.35), smoothstep(0.99968, 0.99992, s)) * 1.6, low) * smoothstep(0.99962, 0.99972, s) * disc; // a low sun is golden with an orange rim, not a white disc
   if (cover > 0.01 && d.y > 0.0) { // cloud deck on a plane overhead; a second lookup toward the sun gives lit rims and shaded bellies
     vec2 uv = d.xz / (d.y + 0.16) * 0.16 + vec2(time * 0.0025, 0.0);
     float n = texture2D(noise, uv).r * 0.62 + texture2D(noise, uv * 2.7 + 0.3).g * 0.38, t = 0.70 - cover * 0.30;
     float a = smoothstep(t, t + 0.17, n), n2 = texture2D(noise, uv + sunDir.xz * 0.03).r * 0.62 + n * 0.38;
-    vec3 cc = cloudColor * (0.62 + 0.38 * clamp(1.0 + (n - n2) * 5.0, 0.0, 1.5)) + sunColor * pow(s, 10.0) * 0.45 * (1.0 - a * 0.6);
-    col = mix(col, cc, a * 0.9 * smoothstep(0.02, 0.22, d.y));
+    float lit = clamp(1.0 + (n - n2) * 5.0, 0.0, 1.5), glow = pow(s, 10.0) * (1.0 - a * 0.6);
+    vec3 cc = cloudColor * (0.62 + 0.38 * lit) + sunColor * glow * 0.45;                  // high sun: white tops, grey bellies
+    vec3 cool = mix(top, horizon, 0.22) * 0.72, pink = cloudColor * (0.72 + 0.4 * lit) + sunColor * glow * 1.1;
+    cc = mix(cc, mix(cool, pink, smoothstep(0.55, 1.25, lit) * smoothstep(0.1, 0.75, side)), low); // low sun: pink where a cloud faces it, cool shade everywhere else
+    col = mix(col, cc, a * 0.9 * smoothstep(0.02, mix(0.22, 0.13, low), d.y));
   }
-  col = mix(mix(fogTint, sunColor, pow(s, 6.0) * 0.25), col, smoothstep(-0.02, 0.13, d.y)); // the haze the far scenery dissolves into
+  col = mix(mix(fogTint, fogSun, pow(s, 6.0) * 0.6), col, smoothstep(-0.02, mix(0.13, 0.07, low), d.y)); // the haze the far scenery dissolves into: the same mix as FOG_GLSL in textures.js
   col = mix(col, ground, lower * smoothstep(0.0, -0.12, d.y));                              // only when baked as an environment: light bounced off the ground
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
@@ -42,8 +51,8 @@ void main(){
   gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114))), uDesat);
   gl_FragColor.rgb += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0; // dither: no banding in the gradient
 }`;
-const skyUniforms = noise => ({ top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, sunColor: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, cloudColor: { value: new THREE.Color() }, fogTint: { value: new THREE.Color() }, ground: { value: new THREE.Color() }, stars: { value: 0 }, aurora: { value: 0 }, cover: { value: 0 }, disc: { value: 1 }, lower: { value: 0 }, time: { value: 0 }, noise: { value: noise }, uDesat: HC.desat });
-// One azimuth per world, used by the visible sun, the key light, the haze glow and the baked environment, so they always agree.
+const skyUniforms = noise => ({ top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, sunColor: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, cloudColor: { value: new THREE.Color() }, fogTint: { value: new THREE.Color() }, fogSun: { value: new THREE.Color() }, ground: { value: new THREE.Color() }, stars: { value: 0 }, aurora: { value: 0 }, cover: { value: 0 }, disc: { value: 1 }, lower: { value: 0 }, time: { value: 0 }, noise: { value: noise }, uDesat: HC.desat });
+// One azimuth per mood (preset.sunAz, else the world's lighting.sunAz), used by the visible sun, the key light, the haze glow and the baked environment, so they always agree.
 const sunVector = (out, elev, az) => out.set(Math.cos(az) * Math.cos(elev), Math.sin(elev), -Math.sin(az) * Math.cos(elev)).normalize();
 const SHADOW_CENTRE = new THREE.Vector3(12, 0, -3);
 
@@ -76,7 +85,7 @@ export class World {
     this.biome = inst; this.scene.add(inst.root);
     this.scene.fog.density = inst.def.lighting.fogDensity;
     const i = this.phaseIndex(); this.phase = i;
-    env ??= this.bakeEnvironment(pmrem, inst.def); if (env) { this.envRT?.dispose(); this.envRT = env; this.scene.environment = env.texture; } const target = toState(inst.def.dayNight[i]);
+    env ??= this.bakeEnvironment(pmrem, inst.def); if (env) { this.envRT?.dispose(); this.envRT = env; this.scene.environment = env.texture; } const target = preset(inst.def, i);
     if (!this.cur || immediate) { this.cur = target; this.from = toState(target); this.to = toState(target); this.blend = 1; this.applyState(); }
     else { this.from = toState(this.cur); this.to = target; this.blend = 0; }
   }
@@ -84,28 +93,28 @@ export class World {
   // def.envGlow adds coloured panels (neon) so metal and wet surfaces pick them up. Small cube, a few ms, only on a world change.
   // Journey calls it ahead of time, on idle, and hands the result to setBiome so the swap frame only assigns a texture.
   bakeEnvironment(pmrem, def, phase = this.phaseIndex(def)) {
-    if (this.flatSky || !pmrem) return null; const s = toState(def.dayNight[phase]);
+    if (this.flatSky || !pmrem) return null; const s = preset(def, phase);
     if (!this.envScene) { this.envU = skyUniforms(this.T.noise); this.envScene = new THREE.Scene(); this.envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.ShaderMaterial({ uniforms: this.envU, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false })));
       const panel = new THREE.BoxGeometry(9, 5, 0.5); this.envPanels = Array.from({ length: 6 }, (_, i) => { const m = new THREE.Mesh(panel, new THREE.MeshBasicMaterial()), a = i * 1.047 + 0.3; m.position.set(Math.cos(a) * 24, 4 + (i % 2) * 5, Math.sin(a) * 24); m.lookAt(0, 0, 0); this.envScene.add(m); return m; }); }
-    const u = this.envU; this.fillSky(u, s, def); u.disc.value = 0; u.lower.value = 1; u.uDesat = HC.zero; u.ground.value.setHex(def.palette.ground).multiply(s.sun).multiplyScalar(0.12 + 0.16 * s.sunI);
+    const u = this.envU; this.fillSky(u, s); u.disc.value = 0; u.lower.value = 1; u.uDesat = HC.zero; u.ground.value.setHex(def.palette.ground).multiply(s.sun).multiplyScalar(0.12 + 0.16 * s.sunI);
     this.envPanels.forEach((m, i) => { const g = def.envGlow; m.visible = !!g; if (g) m.material.color.setHex(g[i % g.length]).multiplyScalar(1.6); });
     return pmrem.fromScene(this.envScene, 0, 0.1, 100);
   }
-  fillSky(u, s, def = this.biome.def) { u.top.value.copy(s.top); u.horizon.value.copy(s.horizon); u.sunColor.value.copy(s.sun); u.stars.value = s.stars; u.aurora.value = s.aurora; u.cover.value = s.cover; u.cloudColor.value.copy(s.cloud); u.fogTint.value.copy(s.fog); sunVector(u.sunDir.value, s.elev, def.lighting.sunAz ?? -0.8); }
+  fillSky(u, s) { u.top.value.copy(s.top); u.horizon.value.copy(s.horizon); u.sunColor.value.copy(s.sun); u.stars.value = s.stars; u.aurora.value = s.aurora; u.cover.value = s.cover; u.cloudColor.value.copy(s.cloud); u.fogTint.value.copy(s.fog); u.fogSun.value.copy(s.fog).lerp(s.sun, s.elev < 0 ? 0 : 0.7); sunVector(u.sunDir.value, s.elev, s.sunAz); }
   phaseIndex(def = this.biome.def) { return (((this.cycle ?? 0) + this.phaseOffset + (this.startPhaseOverride ?? def.startPhase)) % 4 + 4) % 4; } // Journey pins the start phase so time of day flows across seams
-  jumpToPhase(i) { this.phase = i; this.cur = toState(this.biome.def.dayNight[i]); this.from = toState(this.cur); this.to = toState(this.cur); this.blend = 1; this.applyState(); } // debug: no blend
+  jumpToPhase(i) { this.phase = i; this.cur = preset(this.biome.def, i); this.from = toState(this.cur); this.to = toState(this.cur); this.blend = 1; this.applyState(); } // debug: no blend
   get phaseName() { return ['dawn', 'noon', 'dusk', 'night'][this.phase]; }
 
   setPhase(i) {
     if (i === this.phase) return;
-    this.phase = i; this.from = toState(this.cur); this.to = toState(this.biome.def.dayNight[i]); this.blend = 0;
+    this.phase = i; this.from = toState(this.cur); this.to = preset(this.biome.def, i); this.blend = 0;
   }
 
   applyState() {
     const s = this.cur, u = this.skyU;
     this.fillSky(u, s); const night = s.elev < 0;
-    ATM.fogColor.value.copy(s.fog); ATM.fogSun.value.copy(s.fog).lerp(s.sun, night ? 0 : 0.7); ATM.sunDir.value.copy(u.sunDir.value); ATM.density.value = this.scene.fog.density;
-    sunVector(this.sun.position, Math.max(0.5, night ? 0.75 : s.elev), this.biome.def.lighting.sunAz ?? -0.8).multiplyScalar(45).add(SHADOW_CENTRE); this.sun.target.position.copy(SHADOW_CENTRE); this.sun.target.updateMatrixWorld(); // light never drops below ~29° so shadows stay readable
+    ATM.fogColor.value.copy(s.fog); ATM.fogSun.value.copy(u.fogSun.value); ATM.sunDir.value.copy(u.sunDir.value); ATM.density.value = this.scene.fog.density;
+    sunVector(this.sun.position, Math.max(0.5, night ? 0.75 : s.elev), s.sunAz).multiplyScalar(45).add(SHADOW_CENTRE); this.sun.target.position.copy(SHADOW_CENTRE); this.sun.target.updateMatrixWorld(); // light never drops below ~29° so shadows stay readable
     this.scene.fog.color.copy(s.fog); if (this.flatSky) { this.sky.visible = false; (this.scene.background ??= new THREE.Color()).copy(s.horizon); } else this.scene.background = null;
     this.sun.color.copy(s.sun); this.sun.intensity = s.sunI; this.hemi.color.copy(s.hemiSky); this.hemi.groundColor.copy(s.hemiGround); this.hemi.intensity = s.hemiI;
     this.scene.environmentIntensity = s.env; this.eyeLight.intensity = s.eyeLight;

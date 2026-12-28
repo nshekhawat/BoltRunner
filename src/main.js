@@ -2,12 +2,9 @@ import { BENCH, cosmetic } from './seed.js'; // must come first: seeds Math.rand
 import * as THREE from 'three';
 import { Perf } from './perf.js';
 import { Bench } from './bench.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { QualityController, TIERS } from './quality.js';
 import { CONFIG as C } from './config.js';
+import { setGrade, makePost } from './post.js'; // before any material compiles: it installs the grade in three's tone-mapping chunk
 import { makeSharedMaterials } from './textures.js';
 import { BIOMES, BIOME_IDS, buildBiome, buildBiomeSync, disposeBiome, disposeBiomeChunked, NOISE_LISTS } from './biomes/index.js';
 import { prefetch as prefetchNoise } from './noise.js';
@@ -42,7 +39,7 @@ if (WEBGPU) { GPU = await import('three/webgpu'); renderer = new GPU.WebGPURende
 else renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); // antialias covers the Low tier (direct render)
 renderer.setPixelRatio(Math.min(devicePixelRatio, C.MAX_PIXEL_RATIO));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+setGrade(renderer, false); renderer.toneMappingExposure = 1.0;
 const perf = new Perf(renderer);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(C.FOV_BASE, 1, 0.1, 400);
@@ -110,14 +107,8 @@ async function probeFps(tier) {
 }
 
 // ---- Post-processing ---------------------------------------------------------
-// MSAA on the composer's target replaces the SMAA pass: better edges for a fraction of the cost (one resolve instead of three full-screen passes).
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: THREE.HalfFloatType }));
-const renderPass = new RenderPass(scene, camera);
-const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0.55, 1.15); // threshold above any lit albedo: only emissives bloom
-{ const full = bloom.setSize.bind(bloom); bloom.setSize = (w, h) => full(w / 2, h / 2); } // the glow is a wide blur: half resolution looks the same for a quarter of the fill
-const output = new OutputPass();
-composer.addPass(renderPass); composer.addPass(bloom); composer.addPass(output); // vignette: a CSS radial gradient over the canvas (#vignette), composited by the browser — no full-screen pass
-const usesComposer = () => quality === 'high' && !WEBGPU; // only bloom needs the render-target chain; Medium and Low draw straight to the canvas with browser MSAA
+const post = makePost(renderer, scene, camera), { composer, bloom } = post; // vignette: a CSS radial gradient over the canvas (#vignette), composited by the browser — no full-screen pass
+const usesComposer = () => quality === 'high' && !WEBGPU; // only High pays for the render-target chain; Medium and Low draw straight to the canvas with browser MSAA
 function draw() { if (usesComposer()) composer.render(); else renderer.render(scene, camera); } // the one way a frame reaches the canvas: the loop, the FPS probe, photo mode and the tests
 switchBiome(params.get('biome') in BIOMES ? params.get('biome') : 'desert');
 // Emissives read without bloom: when the bloom pass is off, every emissive material glows a little harder so neon still pops.
@@ -139,7 +130,7 @@ function applyTier(q) {
   basePixelRatio = Math.min(devicePixelRatio, q === 'low' ? 1 : matchMedia('(pointer: coarse)').matches ? C.MOBILE_PIXEL_RATIO : C.MAX_PIXEL_RATIO); applyScale(qc.scale);
   if (biome) warmUp(); // programs differ per tier (shadows, screen vs render target): re-warm so the first frames of a run compile nothing
 }
-function applyScale(s) { renderer.setPixelRatio(basePixelRatio * s); perf.counters.scale = s; resize(); }
+function applyScale(s) { renderer.setPixelRatio(basePixelRatio * s); composer.setPixelRatio(renderer.getPixelRatio()); perf.counters.scale = s; resize(); } // the composer keeps its own copy of the ratio: without this, dynamic resolution never reached High
 const qc = new QualityController({ perf, applyTier, applyScale, log: s => { perf.note(s); console.log('quality', s); } });
 export function setQuality(q, manual = !autoQuality) { qc.setTier(q, { manual }); }
 
@@ -261,7 +252,7 @@ const settings = new Settings({
       case 'quality': if (initial) break; if (v === 'auto') autoTier(); else { autoQuality = false; setQuality(v, true); } break;
       case 'dynamicRes': qc.setDynamic(v); break;
       case 'reduceMotion': reduceMotion = v; break;
-      case 'highContrast': HC.desat.value = v ? 0.6 : 0; HC.sat.value = v ? 0.6 : 0; game.obstacles.setOutline(v); document.body.classList.toggle('hc', v); bloom.threshold = v ? 3 : biome.def.lighting.bloomThreshold; break; // bloom off for scenery: only the pickup core exceeds 3
+      case 'highContrast': HC.desat.value = v ? 0.6 : 0; HC.sat.value = v ? 0.6 : 0; game.obstacles.setOutline(v); document.body.classList.toggle('hc', v); setGrade(renderer, v); if (!initial) warmUp(); /* the other tone curve means other programs */ bloom.threshold = v ? 3 : biome.def.lighting.bloomThreshold; break; // bloom off for scenery: only the pickup core exceeds 3
       case 'palette': setPalette(v); document.documentElement.style.setProperty('--heart', PALETTES[v].heart); document.documentElement.style.setProperty('--accent', PALETTES[v].accent); break;
       case 'showFps': perf.panel.hidden = !v; break;
       case 'cameraDistance': camDist = v; break;
@@ -366,7 +357,7 @@ renderer.setAnimationLoop(now => {
   cpuMs = performance.now() - cpu0;
   const pc = perf.counters; pc.ticks = ticks; pc.obstacles = game.obstacles.active.length; pc.particles = fx.live + dust.live; pc.pooled = game.obstacles.pooledCount; pc.tier = quality; perf.end();
 });
-window.bolt = { game, world, renderer, scene, camera, journey, perf, shared, qc, setQuality, switchBiome, get biome() { return biome; }, quality: () => quality, draw, applyFov, jumpMood: i => { bakeMood(i); world.jumpToPhase(i); }, contrastTest: o => contrastTest(window.bolt, o), readabilityTest: o => readabilityTest(window.bolt, o) }; // debug handle
+window.bolt = { game, world, post, renderer, scene, camera, journey, perf, shared, qc, setQuality, switchBiome, get biome() { return biome; }, quality: () => quality, draw, applyFov, jumpMood: i => { bakeMood(i); world.jumpToPhase(i); }, contrastTest: o => contrastTest(window.bolt, o), readabilityTest: o => readabilityTest(window.bolt, o) }; // debug handle
 // ---- Benchmark mode: no gesture needed, scripted input, JSON report on bolt.bench.done ----
 let bench = null;
 if (BENCH) { audio.muted = true; game.ready = true; loading.classList.add('done'); game.setState('MENU'); removeEventListener('keydown', firstGesture, true); removeEventListener('pointerdown', firstGesture, true); bench = window.bolt.bench = new Bench(window.bolt, params); bench.start(); }

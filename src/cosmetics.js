@@ -1,6 +1,6 @@
 // Cosmetic unlocks by lifetime distance. Purely visual: paints, antenna toppers, trail colours. No currency, nothing to buy.
 export const PAINTS = {
-  silver: { label: 'Silver', color: 0xd0d6e0, metalness: 0.9, roughness: 1 },
+  silver: { label: 'Silver', color: 0xd0d6e0, metalness: 0.9, roughness: 0.55 },
   chrome: { label: 'Chrome', color: 0xffffff, metalness: 1, roughness: 0.12 },
   copper: { label: 'Copper', color: 0xd8875a, metalness: 1, roughness: 0.35 },
   black: { label: 'Matte black', color: 0x24262c, metalness: 0.3, roughness: 0.95 },

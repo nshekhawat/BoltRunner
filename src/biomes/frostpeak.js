@@ -1,16 +1,18 @@
 // Frozen mountain pass: packed snow with ice patches, pine trees, peaks, falling snow, aurora at night, breath fog.
+import { computeNoise } from '../noise.js';
+import { TILE, scatter, dome, warp, rgb, rutAt, shoulderAt, treadAt, step, mix, clamp, noiseWH } from '../ground.js';
 const PH = { hemiI: 0.3, env: 0.8, shafts: 0, cloud: 0xffffff, cover: 0.5 };
 const pine = (ctx, M, h, i) => ctx.geo.conifer(M.pine, M.bark, h, i + 1);
 export default {
   id: 'frostpeak', displayName: 'Frost Peak', tagline: 'Snow, ice and the northern lights',
   palette: { sky: 0xa8d0f0, fog: 0xdce8f4, ground: 0xf0f4f8, accent: 0x40c0ff, rim: 0x1a2a50, obstacleTints: [0xffffff, 0xe8f4ff, 0xd8ecff] },
-  lighting: { keyColor: 0xf0f6ff, keyIntensity: 1.8, hemiSky: 0xc0e0ff, hemiGround: 0x8090a0, fogDensity: 0.0095, exposure: 0.95, bloomThreshold: 1.6, sunAz: -0.7 },
+  lighting: { keyColor: 0xf0f6ff, keyIntensity: 1.8, hemiSky: 0xc0e0ff, hemiGround: 0x8090a0, fogDensity: 0.0095, exposure: 0.95, bloomThreshold: 1.8, sunAz: -0.7 },
   startPhase: 1,
-  dayNight: [ // pink dawn, bright noon, lavender dusk, deep-blue aurora night
-    { ...PH, top: 0x7080b8, horizon: 0xf8c8c0, fog: 0xe0d0d8, sun: 0xffd0b8, sunI: 1.3, hemiSky: 0xc0c8f0, hemiGround: 0x907888, elev: 0.14, stars: 0.1, eyeLight: 2, trail: 1.0, cloud: 0xffe0d8 },
-    { ...PH, top: 0x2a68b8, horizon: 0xa8cbe8, fog: 0xc2d8ea, sun: 0xffe6c8, sunI: 2.9, hemiSky: 0xc0e0ff, hemiGround: 0x8090a0, hemiI: 0.3, env: 0.85, elev: 0.42, stars: 0, eyeLight: 0, trail: 0.8 },
-    { ...PH, top: 0x3a3070, horizon: 0xe0a0c0, fog: 0xb0a0c0, sun: 0xffb8d0, sunI: 1.2, hemiSky: 0x9080c0, hemiGround: 0x605070, elev: 0.1, stars: 0.3, eyeLight: 4, trail: 1.1, cloud: 0xf0c0d8 },
-    { ...PH, top: 0x030616, horizon: 0x1a2c5a, fog: 0x1a2440, sun: 0xa0b8ff, sunI: 0.5, hemiSky: 0x304880, hemiGround: 0x101828, hemiI: 0.4, env: 0.2, elev: -0.3, stars: 1, eyeLight: 6, trail: 1.6, aurora: 1, cloud: 0x203050 },
+  dayNight: [ // pink dawn, bright noon, orange dusk, deep-blue aurora night
+    { ...PH, top: 0x7080b8, horizon: 0xf8c8c0, fog: 0xe0d0d8, sun: 0xffd0b8, sunI: 3.3, hemiSky: 0xc0c8f0, hemiGround: 0x907888, elev: 0.14, stars: 0.1, eyeLight: 2, trail: 1.0, cloud: 0xffe0d8 },
+    { ...PH, top: 0x2a68b8, horizon: 0xa8cbe8, fog: 0xc2d8ea, sun: 0xffe6c8, sunI: 3.4, hemiSky: 0xc0e0ff, hemiGround: 0x8090a0, hemiI: 0.3, env: 0.85, elev: 0.42, stars: 0, eyeLight: 0, trail: 0.8 },
+    { ...PH, top: 0x4a96dc, horizon: 0xff9a5e, fog: 0xd4a4ac, sun: 0xffb06c, sunI: 7.7, hemiSky: 0x9cb0dc, hemiGround: 0x806878, hemiI: 0.3, env: 0.72, elev: 0.18, sunAz: 0.5, stars: 0, shafts: 0.5, lamps: 0.22, eyeLight: 3, trail: 1.1, cloud: 0xffa8b0 },
+    { ...PH, top: 0x030616, horizon: 0x1a2c5a, fog: 0x1a2440, sun: 0xa0b8ff, sunI: 0.5, hemiSky: 0x304880, hemiGround: 0x101828, hemiI: 0.4, env: 0.2, elev: -0.3, stars: 1, lamps: 1, eyeLight: 6, trail: 1.6, aurora: 1, cloud: 0x203050 },
   ],
 
   *makeMaterials(ctx) {
@@ -25,27 +27,43 @@ export default {
     const iceMap = canvasTexture(S, (x, y) => { const h = iceN[y * S + x], crack = Math.abs(h - 0.5) < 0.012 ? 0.6 : 1; return [clamp255(170 * crack), clamp255(mix(210, 235, h) * crack), clamp255(255 * crack)]; }); yield;
     return {
       rock: std({ map: rockMap, normalMap: rockNormal, roughness: 0.95 }), snow: std({ color: 0xeef3fa, normalMap: snowNormal, roughness: 0.85 }), snowDrift: std({ color: 0xe2eaf4, normalMap: snowNormal, roughness: 0.95 }),
-      pine: ctx.leafy(needles, { wind: 0.05, alphaTest: 0.4 }), bark: std({ color: 0x4a3626, roughness: 0.9 }),
+      pine: ctx.leafy(needles, { wind: 0.05, alphaTest: 0.4, glow: [0.3, 0.56, 0.85] }), bark: std({ color: 0x4a3626, roughness: 0.9 }), // needles let little light through, and it is cooler than through leaves
       peak: [0xffffff, 0xf0f4ff].map(c => std({ color: c, map: rockMap, normalMap: rockNormal, roughness: 1, vertexColors: true })),
       ice: std({ map: iceMap, color: 0xcfe8ff, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.85 }),
       iceSolid: std({ map: iceMap, color: 0xb8dcff, roughness: 0.2 }),
       icicle: std({ color: 0xd0ecff, roughness: 0.1, transparent: true, opacity: 0.9 }),
       car: std({ color: 0x9a1218, roughness: 0.3, metalness: 0.4 }), glass: std({ color: 0x0a1016, roughness: 0.08, metalness: 0.4 }), tyre: std({ color: 0x202024, roughness: 0.9 }),
       owl: std({ color: 0xf8f8ff, roughness: 0.9 }), owlDark: std({ color: 0x8890a0, roughness: 0.9 }), owlEye: std({ color: 0xffd040, emissive: 0xffb000, emissiveIntensity: 1.2 }),
-      plume: ctx.puffy(0xf0f8ff, 0.85),
+      plume: ctx.puffy(new ctx.THREE.Color(0xf0f8ff).multiplyScalar(1.25), 0.85), // whiter than the snow it bursts out of
       iceRing: std({ color: 0xc0ecff, emissive: 0x3090d0, emissiveIntensity: 0.7, roughness: 0.2, transparent: true, opacity: 0.85 }),
       frost: std({ color: 0xffffff, emissive: 0x80c0ff, emissiveIntensity: 0.4, roughness: 0.3 }),
       glow: std({ color: 0xc0f0ff, emissive: 0x60d0ff, emissiveIntensity: 2, roughness: 0.3 }),
     };
   },
 
-  ground: { // packed snow with smooth blue ice patches
-    scrollDetail: 1, material: { roughness: 0.9, metalness: 0, normalScale: { x: 0.8, y: 0.8 } }, surface: { relief: 3, wet: 0.9, wetTint: 0x4a6880 },
-    makeTexture(ctx) { const { S, tex: T } = ctx, g = T.makeNoiseTexture(S, { scale: 32, octaves: 3, seed: 81 }), w = T.makeNoiseTexture(S, { scale: 5, octaves: 4, seed: 82 });
-      return T.canvasTexture(S, (x, y) => { const i = y * S + x, v = 222 + g[i] * 22 + w[i] * 14; return [v - 6, v, Math.min(255, v + 7)]; }); },
-    makeNormal(ctx) { const { S, tex: T } = ctx, g = T.makeNoiseTexture(S, { scale: 32, octaves: 3, seed: 81 }), w = T.makeNoiseTexture(S, { scale: 5, octaves: 4, seed: 82 }); return T.heightToNormal(g.map((v, i) => { const x = i % S, y = (i / S) | 0; return v * 0.3 + w[i] * 1.0 + Math.sin(((x + y * 0.5) / S * 10 + w[i] * 3) * 6.283) * 0.06; }), S, 2.2); }, // wind-carved ripples
+  ground: { // packed snow with lumps and wind-carved ripples; the wet parts are blue ice
+    surface: { relief: 3, gain: 1.12, wetTint: 0x66869c, damp: 0 }, bump: 0.3, levels: [-0.1, 0.56, 0.28], // a wide border: snow turns to slush before it is ice
+    *field(o, S) {
+      const g = computeNoise(S, { scale: 32, octaves: 4, seed: 81 }), wide = computeNoise(S, { scale: 3, octaves: 3, seed: 83 }), bend = computeNoise(S, { scale: 4, octaves: 3, seed: 78 }), w = warp(computeNoise(S, { scale: 5, octaves: 4, seed: 82 }), wide, bend, S, 0.45), lump = scatter(S, S, TILE, TILE, 76, 150, 0.04, 0.2, 1.4); yield;
+      for (let i = 0; i < S * S; i++) {
+        const x = i % S / S, y = (i / S | 0) / S, rip = Math.sin(((x * 10 + y * 5) + w[i] * 3) * 6.283), l = dome(lump.d[i], (g[i] - 0.5) * 1.6);
+        o.H[i] = 0.44 + (wide[i] - 0.5) * 0.4 + (w[i] - 0.5) * 0.45 + rip * 0.04 + (g[i] - 0.5) * 0.2 + l * 0.12; o.Q[i] = 0.93;
+        const v = 218 + g[i] * 26 + w[i] * 14; rgb(o, i, v - 6, v, Math.min(255, v + 7));
+      }
+    },
   },
-  lane: { width: 2.2, makeTexture: ctx => { const n = ctx.tex.makeNoiseTexture(128, { scale: 10, octaves: 3, seed: 84 }); return ctx.tex.canvasTexture(128, (x, y, u, v) => { const d = Math.min(Math.abs(v - 0.3), Math.abs(v - 0.7)), a = Math.max(0, 1 - d / 0.11), t = ((x + y) & 7) < 4 ? 1 : 0.6; return [128, 154, 186, 190 * a * t * Math.min(1, n[y * 128 + x] * 1.7)]; }); } }, // sled tracks
+  lane: { // pressed sled tracks
+    width: 2.8, bump: 0.32, levels: [-0.1, 0.3],
+    *field(o, W, H, w) {
+      const n = noiseWH(W, H, { scale: 8, octaves: 4, seed: 84 }), f = noiseWH(W, H, { scale: 40, octaves: 3, seed: 85 }), lump = scatter(W, H, TILE, w, 77, 300, 0.02, 0.1, 1.3); yield;
+      for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+        const k = j * W + i, x = i / W * TILE, y0 = (j / H - 0.5) * w, y = y0 + (n[k] - 0.5) * 0.14, r = rutAt(y, 0.52, 0.17), sh = shoulderAt(y, 0.52, 0.17), t = treadAt(x, y, 0.16) * r, c = dome(lump.d[k], (f[k] - 0.5) * 1.8) * (1 - r);
+        o.H[k] = clamp(0.6 + (n[k] - 0.5) * 0.36 + (f[k] - 0.5) * 0.14 + sh * 0.13 - r * 0.3 + t * 0.045 + c * 0.2); o.Q[k] = 0.93;
+        const v = 0.86 + n[k] * 0.1 + f[k] * 0.06 + sh * 0.03 - r * 0.12; rgb(o, k, 218, 230, 246, v);
+        o.A[k] = step(0.0, 0.45, w / 2 - Math.abs(y0) + (n[k] - 0.66) * 1.0) * mix(0.5, 1, Math.max(r, sh, c));
+      }
+    },
+  },
 
   parallax: [
     { speedFactor: 0.3, y: 0, z: -30, len: 200, makeLayer(ctx, M) { const { prim: P } = ctx, g = P.group(), rnd = ctx.rnd(21); let x = 0, i = 0; // pines and drifts
@@ -55,9 +73,9 @@ export default {
         color: (c, y, ny, u, d) => c.copy(rock).lerp(snow, G.step(0.52, 0.72, ny + (G.fbm(u, d, { scale: 40, octaves: 2, seed: 6 }) - 0.5) * 0.45)) })); } })),
   ],
   props: [
-    { count: 6, every: [12, 28], z: [-11, -3.5], scale: [0.7, 1.3], make: (ctx, M, i) => pine(ctx, M, 3.6 + (i % 3) * 1.4, i + 30) },
-    { count: 7, every: [12, 26], z: [-10, -4], scale: [0.6, 1.5], make: (ctx, M, i) => { const G = ctx.geo; return ctx.prim.group().add(G.rock(M.rock, [1, 0.75, 0.8], 0, 0.3, 0, { seed: i + 1 }), G.rock(M.snow, [0.86, 0.3, 0.7], 0.02, 0.78, -0.03, { seed: i + 1, detail: 3, amp: 0.3 })); } },
-    { count: 3, every: [30, 90], z: [-7, -3.5], make: (ctx, M, i) => { const { prim: P } = ctx, g = P.group(); for (let k = 0; k < 4; k++) { const c = P.cone(0.15, 0.7 + (k % 2) * 0.5, M.icicle, (k - 1.5) * 0.3, 0.45, (k % 2) * 0.2, 5); c.rotation.z = (k - 1.5) * 0.25; g.add(c); } return g; } }, // ice crystal cluster
+    { every: [12, 28], z: [-11, -3.5], scale: [0.7, 1.3], gaps: true, make: (ctx, M, i) => pine(ctx, M, 3.6 + (i % 3) * 1.4, i + 30) },
+    { every: [12, 26], z: [-10, -4], scale: [0.6, 1.5], make: (ctx, M, i) => { const G = ctx.geo; return ctx.prim.group().add(G.rock(M.rock, [1, 0.75, 0.8], 0, 0.3, 0, { seed: i + 1 }), G.rock(M.snow, [0.86, 0.3, 0.7], 0.02, 0.78, -0.03, { seed: i + 1, detail: 3, amp: 0.3 })); } },
+    { every: [30, 90], z: [-7, -3.5], make: (ctx, M, i) => { const { prim: P } = ctx, g = P.group(); for (let k = 0; k < 4; k++) { const c = P.cone(0.15, 0.7 + (k % 2) * 0.5, M.icicle, (k - 1.5) * 0.3, 0.45, (k % 2) * 0.2, 5); c.rotation.z = (k - 1.5) * 0.25; g.add(c); } return g; } }, // ice crystal cluster
   ],
   particles: {
     ambient: [
@@ -65,7 +83,9 @@ export default {
       { count: 120, color: 0xe0f0ff, size: 0.08, opacity: 0.6, vel: [-3, -1.2, 0], sway: 1.5, scroll: 0.8, area: { x: [-12, 44], y: [0, 6], z: [-10, -1.5] } }, // wind-blown spindrift
     ],
     impact: { colors: [0xffffff, 0xa0e0ff, 0x60c0ff], n: 40, speed: 9, gravity: -30, life: 0.7 },
-    trail: { colors: [0xffffff, 0xd0ecff] },
+    ground: { // powder and lumps of packed snow; chips of ice
+      soil: 0xb4cae0, dry: { colors: [0xffffff, 0xdcecfa], drops: 0, clumps: 3, mist: 2.4 }, wet: { colors: [0xd8f0ff, 0xb8dcf4], drops: 6, clumps: 0.6, mist: 0.6 }, flood: { colors: [0xe8f8ff, 0xc0e4f8], drops: 9, clumps: 0, mist: 0.5 },
+    },
     breath: { colors: [0xffffff, 0xe0f0ff], every: 1.6 },
   },
   obstacles: { // ice chunk · icicle spike · snow-buried car · snowy owl · cracking ice plume · snowball

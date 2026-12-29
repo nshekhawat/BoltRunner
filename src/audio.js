@@ -1,6 +1,7 @@
 // Web Audio synthesis: SFX + an 8-bar chiptune loop. No sample files. Unlocked on first gesture.
 import { CONFIG as C } from './config.js';
 import { store, save } from './store.js';
+import { cosmetic } from './seed.js';
 
 const N = { C4: 261.63, D4: 293.66, E4: 329.63, G4: 392, A4: 440, C5: 523.25, D5: 587.33, E5: 659.25, G5: 783.99, A5: 880, C6: 1046.5, F3: 174.61, G3: 196, A3: 220, C3: 130.81, F2: 87.31, G2: 98, A2: 110, C2: 65.41 };
 // 8-bar loop, 16 steps per bar. '.' = rest. Lead is a bright pentatonic hook; bass walks the roots C C F F G G Am G.
@@ -26,7 +27,7 @@ export class AudioEngine {
     this.musicBus = ctx.createGain(); this.musicBus.gain.value = this.vol.music;
     this.musicFilter = ctx.createBiquadFilter(); this.musicFilter.type = 'lowpass'; this.musicFilter.frequency.value = 1800; this.musicFilter.Q.value = 0.7;
     this.musicBus.connect(this.musicFilter).connect(this.master);
-    const buf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; this.noiseBuf = buf;
+    const buf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = cosmetic() * 2 - 1; this.noiseBuf = buf;
   }
   setMuted(m) { this.muted = m; store.mute = m; save(); if (this.master) this.master.gain.setTargetAtTime(m ? 0 : C.VOLUME, this.ctx.currentTime, 0.02); }
   toggleMute() { this.setMuted(!this.muted); return this.muted; }
@@ -35,7 +36,7 @@ export class AudioEngine {
 
   // ---- synth primitives --------------------------------------------------------
   tone({ type = 'square', f = 440, f2, t = 0, dur = 0.1, g = 0.2, a = 0.005, r = 0.05, out = this.sfx, lp }) {
-    const ctx = this.ctx, t0 = ctx.currentTime + t, o = ctx.createOscillator(), env = ctx.createGain(), pv = out === this.sfx ? 1 + (Math.random() * 2 - 1) * C.PITCH_VARIATION : 1; f *= pv; if (f2) f2 *= pv; // ±2 % pitch on SFX layers (never on music)
+    const ctx = this.ctx, t0 = ctx.currentTime + t, o = ctx.createOscillator(), env = ctx.createGain(), pv = out === this.sfx ? 1 + (cosmetic() * 2 - 1) * C.PITCH_VARIATION : 1; f *= pv; if (f2) f2 *= pv; // ±2 % pitch on SFX layers (never on music)
     o.type = type; o.frequency.setValueAtTime(f, t0); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t0 + dur);
     env.gain.setValueAtTime(0, t0); env.gain.linearRampToValueAtTime(g, t0 + a); env.gain.setValueAtTime(g, t0 + Math.max(a, dur - r)); env.gain.linearRampToValueAtTime(0, t0 + dur);
     let node = o; if (lp) { const fl = ctx.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = lp; o.connect(fl); node = fl; }
@@ -43,10 +44,10 @@ export class AudioEngine {
   }
   noise({ t = 0, dur = 0.1, g = 0.2, type = 'bandpass', f = 1000, f2, q = 1, a = 0.005, out = this.sfx }) {
     const ctx = this.ctx, t0 = ctx.currentTime + t, src = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), env = ctx.createGain();
-    const pv = out === this.sfx ? 1 + (Math.random() * 2 - 1) * C.PITCH_VARIATION * 3 : 1; f *= pv; if (f2) f2 *= pv;
+    const pv = out === this.sfx ? 1 + (cosmetic() * 2 - 1) * C.PITCH_VARIATION * 3 : 1; f *= pv; if (f2) f2 *= pv;
     src.buffer = this.noiseBuf; src.loop = true; fl.type = type; fl.frequency.setValueAtTime(f, t0); fl.Q.value = q; if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t0 + dur);
     env.gain.setValueAtTime(0, t0); env.gain.linearRampToValueAtTime(g, t0 + a); env.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-    src.connect(fl).connect(env).connect(out); src.start(t0, Math.random() * 0.5); src.stop(t0 + dur + 0.02);
+    src.connect(fl).connect(env).connect(out); src.start(t0, cosmetic() * 0.5); src.stop(t0 + dur + 0.02);
   }
 
   // ---- SFX ------------------------------------------------------------------------

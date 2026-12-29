@@ -4,7 +4,9 @@
 # Every gameplay shot is deterministic: ?bench=1 seeds Math.random and drives the robot with the
 # benchmark autopilot, so a given seed always produces the same run. The capture waits for a chosen
 # moment, freezes the simulation by setting timeScale to 0, and only then asks Chrome for the frame —
-# otherwise the round trip to the browser would let the world scroll on before the shot lands. A
+# otherwise the round trip to the browser would let the world scroll on before the shot lands. A frozen
+# world has no motion blur, so the last frame is drawn once more as blurred as it was in motion. The
+# shot follows 0.6 s later, when the score has finished the little jump it makes every 100 points. A
 # pending HUD banner ("SHIELD", "NEW BEST!") also disqualifies a frame; it covers half the screen.
 #
 # Each world clears a different archetype, which sets the score each one waits for: tall is available
@@ -14,7 +16,7 @@ set -e
 command -v node >/dev/null || { echo "node is required"; exit 1; }
 
 SIZE=1440,900          # → a 1440×813 viewport once Chrome's own window chrome is subtracted
-Q=high                 # the tier with bloom and 1024 px shadows
+Q=high                 # the tier with everything: bloom, sun rays, motion blur
 CAM="bolt.game.settings.set('cameraDistance',0.85)"
 
 # Chrome captures PNG; these are noisy 3D renders, where PNG costs ~3× JPEG for no visible gain.
@@ -31,8 +33,8 @@ const t=setInterval(()=>{const g=bolt.game,p=g.player;
 if(g.state==='PLAYING'&&g.score>=SCORE&&!document.getElementById('message').textContent){let near=null;
 for(const o of g.obstacles.active){const d=o.userData.def;if(d.arch!==ARCH)continue;
 const x=o.userData.x;if(x>-1.5&&x<1.5){near=o;break;}}
-if(near&&p.y>2.0&&!p.grounded){clearInterval(t);g.timeScale=0;
-return res('ok '+near.userData.type+'@'+near.userData.x.toFixed(2)+' y='+p.y.toFixed(2)+' score='+g.score);}}
+if(near&&p.y>2.0&&!p.grounded){clearInterval(t);g.timeScale=0;bolt.renderer.setAnimationLoop(null);bolt.draw(g.speed);
+return setTimeout(()=>res('ok '+near.userData.type+'@'+near.userData.x.toFixed(2)+' y='+p.y.toFixed(2)+' score='+g.score),600);}}
 if(Date.now()-t0>150000){clearInterval(t);res('timeout '+g.state+' score='+g.score);}},4);});})()
 JS
 )" | grep -E '^\[eval\]|EXCEPTION' || true
@@ -59,7 +61,7 @@ if(g.state==='PLAYING'&&g.shields>2){g.shields=2;hud.shields(2,3);}},400))" \
 if(g.state==='PLAYING'&&!document.getElementById('message').textContent){
 const k=g.obstacles.active.find(o=>o.userData.def.pickup&&!o.userData.def.power);
 if(k&&k.userData.x>5&&k.userData.x<12&&g.obstacles.beamMat.opacity>0.4&&g.player.grounded){
-clearInterval(t);g.timeScale=0;return res('ok pickup@'+k.userData.x.toFixed(1)+' beam='+g.obstacles.beamMat.opacity.toFixed(2));}}
+clearInterval(t);g.timeScale=0;bolt.renderer.setAnimationLoop(null);bolt.draw(g.speed);return setTimeout(()=>res('ok pickup@'+k.userData.x.toFixed(1)+' beam='+g.obstacles.beamMat.opacity.toFixed(2)),600);}}
 if(Date.now()-t0>150000){clearInterval(t);res('timeout');}},4);})" | grep -E '^\[eval\]|EXCEPTION' || true
 jpg pickup
 

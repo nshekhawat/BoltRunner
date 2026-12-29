@@ -6,6 +6,7 @@ import { CONFIG as C } from './config.js';
 import { DEFS, Spawner, checkClearable, checkChunks, leadTime, REQUIRED_LEAD, timeToPlayer } from './spawn.js';
 import { PALETTES } from './palettes.js';
 import { injectHC } from './textures.js';
+import { ownMaterial } from './biomes/index.js';
 import { mergeStatic } from './merge.js';
 
 // Startup assertions: geometry and lead time must be provably fair, not eyeballed.
@@ -26,7 +27,7 @@ function addOutline(group, mat) {
 const disposeTree = root => root.traverse(o => { if (o.geometry && !o.userData.keep) o.geometry.dispose(); });
 // Named children that opt into archetype animation, gathered once at build time so the per-frame animation never traverses.
 function animParts(root) { const a = { spin: [], flap: [], roll: [], flicker: [], plume: null }; root.traverse(o => { if (o.name in a && o.name !== 'plume') a[o.name].push(o); else if (o.name === 'plume') a.plume = o; }); return a; }
-const collectGeometries = (root, out) => { root.traverse(o => { if (o.geometry && !o.userData.keep) out.push(o.geometry); }); return out; };
+export const collectGeometries = (root, out) => { root.traverse(o => { if (o.geometry && !o.userData.keep) out.push(o.geometry); }); return out; };
 
 // ---- Health pickup: invariant recognition layer -----------------------------------------------
 const WHITE = new THREE.Color(0xffffff), DARK = new THREE.Color();
@@ -40,7 +41,7 @@ const PICK = {
 };
 let palette = PALETTES.normal;
 export function setPalette(id) { palette = PALETTES[id] ?? PALETTES.normal; PICK.ring.emissive.setHex(palette.ring); PICK.ring.color.setHex(palette.ring); }
-const lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+const LIN = Float32Array.from({ length: 256 }, (_, c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }), BG = 44; // sRGB byte → light. BG: side of the block of pixels read behind the pickup, about as wide as its plate
 const complement = hex => { const c = new THREE.Color(hex), h = {}; c.getHSL(h); return c.setHSL((h.h + 0.5) % 1, Math.max(0.8, h.s), 0.62); };
 
 export class Obstacles {
@@ -50,12 +51,15 @@ export class Obstacles {
     this.dbgMat = new THREE.MeshBasicMaterial({ color: 0xffff00, wireframe: true });
     this.outlineMat = new THREE.MeshBasicMaterial({ color: 0x1a1020, side: THREE.BackSide }); this.outlineMat.visible = false; // the cartoon outline is an accessibility aid now: High-Contrast Mode switches it on
     this.pickOutline = this.outlineMat.clone(); this.pickOutline.visible = true;
-    // Halo: a backing plate in the palette's complementary hue whose lightness is the inverse of the scene's (dark on bright days, bright at night),
+    // Halo: a backing plate that is the opposite of the scene (black on bright days, white at night),
     // drawn with depth test off so it shows through fog, rain, snow and dust. This is the contrast guarantee.
     this.haloMat = new THREE.SpriteMaterial({ map: shared.textures.disc, color: 0xffffff, transparent: true, depthTest: false, depthWrite: false, opacity: 1, fog: false });
     this.rimMat = new THREE.SpriteMaterial({ map: shared.textures.disc, color: 0xffffff, transparent: true, depthTest: false, depthWrite: false, opacity: 0.9, fog: false }); // complement-hue ring around the plate
-    this.beamMat = new THREE.MeshBasicMaterial({ map: shared.textures.streak, color: 0xffffff, transparent: true, depthWrite: false, opacity: 0, fog: false, side: THREE.DoubleSide });
-    this.sceneL = 0.5; this.plateDark = true; this.plateTarget = new THREE.Color(); this._v2 = new THREE.Vector2(); this._v3 = new THREE.Vector3(); this._px = new Uint8Array(6 * 6 * 4);
+    this.asDrawnMat = new THREE.SpriteMaterial({ map: shared.textures.disc, alphaTest: 0.5, transparent: true, colorWrite: false, depthFunc: THREE.AlwaysDepth, polygonOffset: true, polygonOffsetUnits: -(2 ** 25), fog: false }); this.asDrawnMat.visible = false; // High only: writes depth 0 over the plate, which nothing else has. It tells the last pass to leave these pixels as they are: any light on top would break the 4.5:1
+    this.beamMat = new THREE.MeshBasicMaterial({ map: shared.textures.streak, color: 0xffffff, transparent: true, depthWrite: false, opacity: 0, fog: false, side: THREE.DoubleSide, forceSinglePass: true });
+    this.sceneL = 0.5; this.plateDark = true; this.plateTarget = new THREE.Color(); this._v2 = new THREE.Vector2(); this._v3 = new THREE.Vector3(); this._px = new Uint8Array(BG * BG * 4); this._lum = new Float32Array(BG * BG);
+    // Occlusion under the obstacles: one draw for all of them, outside their groups, so it never counts toward an obstacle's size.
+    this.decals = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), injectHC(new THREE.MeshBasicMaterial({ map: shared.textures.shade, color: 0x000000, transparent: true, opacity: 0.9, depthWrite: false }), 'decal'), 24); this.decals.frustumCulled = false; this.decals.renderOrder = -2; this.decals.count = 0; this.decals.visible = false; this.decalsOn = true; scene.add(this.decals);
     this.pickups = [0, 1].map(() => this.buildPickup());
     for (const g of this.pickups) { g.visible = false; scene.add(g); }
     // Power-up orb: same recognition layer (plate, rim, beam, bob) with a coloured core and an icon; one instance so two never coexist.
@@ -63,7 +67,7 @@ export class Obstacles {
     for (const k of Object.values(this.powerKinds)) { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.font = '48px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(k.icon, 32, 36); k.tex = new THREE.CanvasTexture(c); k.tex.colorSpace = THREE.SRGBColorSpace; }
     this.power = this.buildPickup(); this.power.userData.type = 'power'; this.power.userData.def = DEFS.power; this.power.visible = false; scene.add(this.power);
     const pc = this.power.getObjectByName('core'); pc.material = injectHC(PICK.core.clone(), 'obstacle'); pc.userData.own = true;
-    const icon = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false })); icon.scale.setScalar(0.62); icon.renderOrder = 14; icon.name = 'icon'; pc.add(icon);
+    const icon = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.powerKinds.shield.tex, transparent: true, depthTest: false, depthWrite: false })); icon.scale.setScalar(0.62); icon.renderOrder = 14; icon.name = 'icon'; pc.add(icon);
 
     this.reset();
   }
@@ -75,7 +79,7 @@ export class Obstacles {
     for (let k = 0; k < 4; k++) { const knob = new THREE.Mesh(PICK.knobGeo, PICK.ring); knob.position.set(Math.cos(k * Math.PI / 2) * 0.72, Math.sin(k * Math.PI / 2) * 0.72, 0); knob.userData.keep = true; knob.renderOrder = 13; ring.add(knob); } // knobs make the spin visible
     for (const m of [core, ring]) { const o = new THREE.Mesh(m.geometry, this.pickOutline); o.scale.setScalar(1.08); o.userData.noOutline = true; o.userData.keep = true; m.add(o); } // thin rim outline
     const rim = new THREE.Sprite(this.rimMat); rim.scale.setScalar(2.05); rim.renderOrder = 9; body.add(rim);
-    const halo = new THREE.Sprite(this.haloMat); halo.scale.setScalar(1.75); halo.name = 'halo'; halo.renderOrder = 10; body.add(halo); // draw order: beam/rim 9 → halo 10 → shell 11 → core 12 → ring 13
+    const halo = new THREE.Sprite(this.haloMat); halo.scale.setScalar(1.75); halo.name = 'halo'; halo.renderOrder = 10; body.add(halo); const mark = new THREE.Sprite(this.asDrawnMat); mark.renderOrder = 15; halo.add(mark); // draw order: beam/rim 9 → halo 10 → shell 11 → core 12 → ring 13
     const beam = new THREE.Mesh(PICK.beamGeo, this.beamMat); beam.name = 'beam'; beam.userData.keep = true; beam.position.y = 30; beam.rotation.y = 0.5; beam.renderOrder = 9; g.add(beam);
     const shell = new THREE.Group(); shell.name = 'shell'; body.add(shell);
     const dbg = new THREE.Mesh(new THREE.BoxGeometry(DEFS.pickup.boxes[0][2], DEFS.pickup.boxes[0][3], 1), this.dbgMat); dbg.position.y = C.PICKUP_HEIGHT; dbg.visible = false; g.add(dbg);
@@ -95,6 +99,7 @@ export class Obstacles {
     if (!(key in this.fit)) { this.fit[key] = { sx: +sx.toFixed(2), sy: +sy.toFixed(2) }; if (Math.abs(sx - 1) > 0.15 || Math.abs(sy - 1) > 0.15) console.warn(`Obstacle mesh ${key} needs ${Math.round(Math.max(Math.abs(sx - 1), Math.abs(sy - 1)) * 100)}% scaling to fit its archetype box (${d.width}×${d.height})`); }
     mergeStatic(mesh, this.outlineMat); addOutline(mesh, this.outlineMat);
     mesh.updateMatrix(); mesh.matrixAutoUpdate = false; mesh.traverse(o => { if (o !== mesh && !o.name && !o.parent?.name) { o.updateMatrix(); o.matrixAutoUpdate = false; } }); // only the group (x) and named animated parts move // static parts + their outline collapse to one mesh per material; named animated parts keep their own outline clone
+    mesh.traverse(o => o.layers.enable(2)); // seen in the river on High
     g.userData = { type, def: d, t: 0, passed: false, hit: false, phase: 0, dbg: [], x: C.SPAWN_X, px: C.SPAWN_X, anim: animParts(mesh), dbgOn: false };
     for (const b of d.boxes) { const m = new THREE.Mesh(new THREE.BoxGeometry(b[2], b[3], 1), this.dbgMat); m.position.set(b[0], b[1], 0); m.visible = false; g.add(m); g.userData.dbg.push(m); }
     return g;
@@ -102,7 +107,7 @@ export class Obstacles {
 
   boostMaterials(root, inst) {
     const cache = (inst.hcClones ??= new Map());
-    root.traverse(o => { if (!o.isMesh || o.userData.outline) return; let c = cache.get(o.material); if (!c) { c = o.material.clone(); c.userData = { ...o.material.userData, hc: undefined }; c = injectHC(c, 'obstacle'); cache.set(o.material, c); } o.material = c; });
+    root.traverse(o => { if (!o.isMesh || o.userData.outline) return; let c = cache.get(o.material); if (!c) { ownMaterial(inst, o.material); c = o.material.clone(); c.userData = { ...o.material.userData, hc: undefined }; c = injectHC(c, 'obstacle'); cache.set(o.material, c); } o.material = c; });
   }
   // Build the pools for a biome instance. A generator (one archetype per step) so Journey can do it on idle time before the swap.
   *buildPools(inst) {
@@ -129,20 +134,23 @@ export class Obstacles {
     this.pools.pickup = this.pickups.filter(p => !p.visible); this.pools.power = this.power.visible ? [] : [this.power];
     return old;
   }
-  // Contrast guarantee. The plate is a light or dark tint of the complement hue depending on what is actually behind the pickup lane:
-  // display luminance > 0.18 → near-black plate, else near-white plate (with hysteresis). Either way the median footprint pixel clears 4.5:1.
-  // Pure black or white plate: at the crossover luminance (~0.18) only the extremes reach 4.5:1, so the complement hue lives on the rim sprite and the beam.
-  setBackgroundLuminance(l) { this.sceneL = l; this.plateDark = l > 0.18; this.plateTarget.setScalar(this.plateDark ? 0 : 1); }
-  applyPlate(dt) { this.haloMat.color.lerp(this.plateTarget, dt === 0 ? 1 : Math.min(1, dt * 3)); }
-  // Reads a 6×6 block of the freshly rendered frame at the lane ahead. Non-blocking: readPixels goes into a pixel-pack buffer and
+  // Contrast guarantee. The plate is black or white, depending on what is actually behind the pickup lane: display luminance > 0.176 → black, else
+  // white. Either way the median footprint pixel clears 4.5:1.
+  // Pure black or white plate: at the crossover luminance (~0.176) only the extremes reach 4.5:1, so the complement hue lives on the rim sprite and the beam.
+  // White is 6, not 1: the tone curve turns 1 into light grey (0.76), which cannot reach 4.5:1 there.
+  setBackgroundLuminance(l) { this.sceneL = l; this.plateDark = l > 0.176; this.plateTarget.setScalar(this.plateDark ? 0 : 6); }
+  applyPlate(dt) { this.haloMat.color.lerp(this.plateTarget, dt === 0 ? 1 : Math.min(1, dt * 5)); } // from white to black enough in 0.8 s, of the 2 s that a pickup is announced ahead
+  // What most of the pixels behind the plate are like: a bright sky with a dark trunk across it is bright. The median, not the mean, because the plate has to suit more than half of them.
+  medianBackground() { const P = this._px, L = this._lum; for (let i = 0; i < L.length; i++) L[i] = 0.2126 * LIN[P[i * 4]] + 0.7152 * LIN[P[i * 4 + 1]] + 0.0722 * LIN[P[i * 4 + 2]]; L.sort(); return L[L.length >> 1]; }
+  // Reads a block of the freshly rendered frame at the lane ahead. Non-blocking: readPixels goes into a pixel-pack buffer and
   // pollBackground() collects it once the GPU fence signals, so the pipeline never stalls. Skipped when anything sits on the sample spot.
   measureBackground(renderer, camera) {
     const x = 11; for (const g of this.active) if (Math.abs(g.position.x - x) < 3) return;
     const gl = renderer.getContext(); if (this._fence) return; // previous read still in flight
     const size = renderer.getDrawingBufferSize(this._v2), v = this._v3.set(x, C.PICKUP_HEIGHT, 0).project(camera);
-    const cx = Math.round((v.x + 1) / 2 * size.x) - 3, cy = Math.round((v.y + 1) / 2 * size.y) - 3; if (cx < 0 || cy < 0) return;
+    const cx = Math.round((v.x + 1) / 2 * size.x) - BG / 2, cy = Math.round((v.y + 1) / 2 * size.y) - BG / 2; if (cx < 0 || cy < 0 || cx + BG > size.x || cy + BG > size.y) return; // the select screen's camera looks elsewhere
     this._pbo ??= gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this._pbo); gl.bufferData(gl.PIXEL_PACK_BUFFER, this._px.byteLength, gl.STREAM_READ);
-    gl.readPixels(cx, cy, 6, 6, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    gl.readPixels(cx, cy, BG, BG, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     this._fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   }
   pollBackground(renderer) {
@@ -150,16 +158,13 @@ export class Obstacles {
     if (gl.getSyncParameter(this._fence, gl.SYNC_STATUS) !== gl.SIGNALED) return;
     gl.deleteSync(this._fence); this._fence = null;
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this._pbo); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this._px); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    let sum = 0; for (let i = 0; i < 36; i++) sum += 0.2126 * lin(this._px[i * 4]) + 0.7152 * lin(this._px[i * 4 + 1]) + 0.0722 * lin(this._px[i * 4 + 2]);
-    this.setBackgroundLuminance(sum / 36);
+    this.setBackgroundLuminance(this.medianBackground());
   }
   // Synchronous variant for the contrast test harness.
   measureBackgroundSync(renderer, camera) {
     const gl = renderer.getContext(), size = renderer.getDrawingBufferSize(this._v2), v = this._v3.set(11, C.PICKUP_HEIGHT, 0).project(camera);
-    const cx = Math.round((v.x + 1) / 2 * size.x) - 3, cy = Math.round((v.y + 1) / 2 * size.y) - 3;
-    gl.readPixels(cx, cy, 6, 6, gl.RGBA, gl.UNSIGNED_BYTE, this._px); let sum = 0;
-    for (let i = 0; i < 36; i++) sum += 0.2126 * lin(this._px[i * 4]) + 0.7152 * lin(this._px[i * 4 + 1]) + 0.0722 * lin(this._px[i * 4 + 2]);
-    this.setBackgroundLuminance(sum / 36);
+    const cx = Math.round((v.x + 1) / 2 * size.x) - BG / 2, cy = Math.round((v.y + 1) / 2 * size.y) - BG / 2;
+    gl.readPixels(cx, cy, BG, BG, gl.RGBA, gl.UNSIGNED_BYTE, this._px); this.setBackgroundLuminance(this.medianBackground());
   }
   // Journey: no spawns while a gateway is on the lane.
   hold(v, exitX) { this.holding = v; if (!v && exitX !== undefined) { this.spawner.last = { x: exitX, mult: 1, action: 'run' }; this.spawner.cooldown = 0.3; } }
@@ -176,7 +181,7 @@ export class Obstacles {
     const u = g.userData; u.t = 0; u.passed = false; u.hit = false; u.phase = 0; u.beamOn = false; u.x = u.px = C.SPAWN_X; u.minClear = 1e9; u.kt = 0; { const b = g.children[0]; b.rotation.z = 0; b.position.x = 0; b.position.y = u.def.fly ?? (u.def.pickup ? C.PICKUP_HEIGHT : 0); }
     g.position.set(C.SPAWN_X, 0, 0); g.visible = true;
     if (type === 'pickup') this.beamMat.opacity = 0;
-    if (type === 'power') { const kinds = Object.keys(this.powerKinds), k = kinds[(this.spawner.rng() * kinds.length) | 0], K = this.powerKinds[k]; u.kind = k; const core = g.getObjectByName('core'); core.material.emissive.setHex(K.color); core.material.color.setHex(K.color); core.getObjectByName('icon').material.map = K.tex; core.getObjectByName('icon').material.needsUpdate = true; }
+    if (type === 'power') { const kinds = Object.keys(this.powerKinds), k = kinds[(this.spawner.rng() * kinds.length) | 0], K = this.powerKinds[k]; u.kind = k; const core = g.getObjectByName('core'); core.material.emissive.setHex(K.color); core.material.color.setHex(K.color); core.getObjectByName('icon').material.map = K.tex; }
     this.active.push(g); return g;
   }
 
@@ -219,7 +224,7 @@ export class Obstacles {
   }
   // Per frame: interpolate mesh x between the previous and current tick, and run the cosmetic archetype animation with the frame dt.
   render(alpha, dt, speed) {
-    this.applyPlate(dt); let beamOn = false, beamTT = 0;
+    this.applyPlate(dt); let beamOn = false, beamTT = 0, nd = 0; const D = this.decals.instanceMatrix.array;
     for (let i = 0; i < this.active.length; i++) {
       const g = this.active[i], u = g.userData, d = u.def, a = u.anim, body = g.children[0];
       g.position.x = u.px + (u.x - u.px) * alpha; const t = u.t + alpha * (1 / C.TICK_RATE);
@@ -232,8 +237,10 @@ export class Obstacles {
       if (u.hit && !d.pickup && !d.telegraph) { // knocked away: a ballistic tumble with one damped bounce. Cosmetic; the hit is already resolved
         u.kt += dt; const k = u.kt, h = 6.5 * k - 13 * k * k, k2 = k - 0.5, h2 = 2.6 * k2 - 13 * k2 * k2; body.position.x = 10 * Math.min(k, 0.9) + 2 * Math.max(0, k - 0.9); body.position.y = (d.fly ?? 0) * Math.max(0, 1 - k) + (k < 0.5 ? h : Math.max(0, h2)); body.rotation.z = -Math.min(k, 0.7) * 6.2; }
       if (d.telegraph && a.plume) { const pl = a.plume; pl.visible = u.phase === 2; if (u.phase === 2) { pl.scale.y = Math.min(1, pl.scale.y + dt * 6); pl.rotation.y += dt * 3; } else pl.scale.y = 0.05; }
+      if (!d.pickup && d.fly === undefined && !u.hit && nd < 24) { const o = nd++ * 16; D[o] = d.width * 1.35 + 0.5; D[o + 5] = D[o + 15] = 1; D[o + 10] = 1.9; D[o + 12] = g.position.x; D[o + 13] = 0.02; }
       if (C.DEBUG_HITBOXES !== u.dbgOn) { u.dbgOn = C.DEBUG_HITBOXES; for (const m of u.dbg) { m.visible = C.DEBUG_HITBOXES; m.scale.set(this.hitboxScale, this.hitboxScale, 1); } }
     }
     this.beamMat.opacity = THREE.MathUtils.lerp(this.beamMat.opacity, beamOn ? 0.55 : 0, Math.min(1, dt * 4)); void beamTT;
+    this.decals.count = nd; this.decals.visible = this.decalsOn && nd > 0; if (nd) this.decals.instanceMatrix.needsUpdate = true;
   }
 }

@@ -1,17 +1,18 @@
 // Headless smoke test via Chrome DevTools Protocol. No deps (Node ≥22 has fetch + WebSocket).
-// usage: node check.mjs [seconds] [query] [--shot=out.png] [--keys=Space,ArrowDown] [--js="run after keys"] [--eval="js, result printed, promises awaited"] [--size=W,H] [--mobile] [--touch] [--gpu] [--uncapped] [--heap] [--cpuprofile] [--webgpu] [--url=https://host] [--timeout=seconds]
+// usage: node check.mjs [seconds] [query] [--shot=out.png|out.jpg] [--keys=Space,ArrowDown] [--js="run after keys"] [--eval="js, result printed, promises awaited"] [--size=W,H] [--mobile] [--touch] [--gpu] [--uncapped] [--heap] [--cpuprofile] [--webgpu] [--url=https://host] [--timeout=seconds]
 import { spawn, execSync } from 'node:child_process';
+import { createServer } from 'node:net';
 import { writeFileSync, readFileSync, existsSync } from 'node:fs';
 const args = process.argv.slice(2);
 const secs = +(args.find(a => /^\d+$/.test(a)) ?? 6);
 const query = args.find(a => !a.startsWith('--') && !/^\d+$/.test(a)) ?? '';
 const opt = k => args.find(a => a.startsWith(`--${k}=`))?.slice(k.length + 3);
-// Ports are per run: a random HTTP port and Chrome's own choice of DevTools port (read from the profile's DevToolsActivePort file),
+// Ports are per run: any free HTTP port and Chrome's own choice of DevTools port (read from the profile's DevToolsActivePort file),
 // so two runs never collide and a stray Chrome from a killed run can never be picked up by mistake.
 // --url: smoke-test a deployed site instead of this working copy (no local server is started).
 const lines = [];
 const BASE = opt('url')?.replace(/\/$/, '');
-const PORT = 8800 + (process.pid % 190);
+const PORT = await new Promise(r => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => r(port)); }); });
 const srv = BASE ? null : spawn('python3', ['-m', 'http.server', String(PORT)], { stdio: 'ignore' });
 const PROFILE = `/tmp/boltchrome-${process.pid}`; execSync(`rm -rf ${PROFILE}`);
 const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
@@ -34,6 +35,7 @@ sock.onmessage = ({ data }) => {
   if (m.method === 'Runtime.exceptionThrown') lines.push(`[EXCEPTION] ${m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text}`);
   if (m.method === 'Network.responseReceived' && m.params.response.status >= 400) lines.push(`[HTTP ${m.params.response.status}] ${m.params.response.url}`);
   if (m.method === 'Network.loadingFailed') lines.push(`[NETFAIL] ${m.params.errorText}`);
+  if (m.method === 'Log.entryAdded' && m.params.entry.source === 'rendering' && !m.params.entry.text.includes('GPU stall due to ReadPixels')) lines.push(`[${m.params.entry.level}] ${m.params.entry.text}`); // WebGL's own errors: a broken framebuffer draws black and throws nothing. Reading pixels back is what the tests do on purpose
 };
 await send('Runtime.enable'); await send('Network.enable'); await send('Log.enable');
 if (args.includes('--mobile')) { // Samsung Galaxy S24 Ultra CSS viewport
@@ -43,6 +45,7 @@ if (args.includes('--mobile')) { // Samsung Galaxy S24 Ultra CSS viewport
 }
 const tap = async (x, y, hold = 60) => { await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await sleep(hold); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); };
 const swipeDown = async (x, y) => { await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); for (let i = 1; i <= 5; i++) { await sleep(20); await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + i * 25 }] }); } await sleep(150); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); };
+if (srv) for (let i = 0; i < 100; i++) { try { await fetch(`http://localhost:${PORT}/index.html`); break; } catch { await sleep(100); } } // on a busy machine the server can start later than Chrome
 await send('Page.navigate', { url: `${BASE ?? `http://localhost:${PORT}`}/?${query}` });
 // wait until the loading screen is ready for input (procedural generation can take a while under SwiftShader)
 for (let i = 0; i < 360; i++) { const r = await send('Runtime.evaluate', { expression: "document.getElementById('loading')?.classList.contains('ready')", returnByValue: true }); if (r?.result?.value) break; await sleep(250); } // up to 90 s: a cold GPU process right after another run can be slow
@@ -77,6 +80,6 @@ if (args.includes('--cpuprofile')) { const { profile } = await send('Profiler.st
   lines.push(`[cpu] self time by function (% of ${total} samples):`); for (const [k, v] of [...by].sort((a, b) => b[1] - a[1]).slice(0, 22)) lines.push(`[cpu] ${(100 * v / total).toFixed(1).padStart(5)}%  ${k}`); }
 if (args.includes('--heap')) { await send('HeapProfiler.collectGarbage'); const { profile } = await send('HeapProfiler.stopSampling'); const by = new Map(); const walk = n => { const k = `${n.callFrame.functionName || '(anon)'} ${n.callFrame.url.split('/').slice(-2).join('/')}:${n.callFrame.lineNumber + 1}`; by.set(k, (by.get(k) ?? 0) + n.selfSize); n.children.forEach(walk); }; walk(profile.head);
   lines.push('[heap] live allocations by call site (KB):'); for (const [k, v] of [...by].sort((a, b) => b[1] - a[1]).slice(0, 18)) lines.push(`[heap] ${(v / 1024).toFixed(0).padStart(7)}  ${k}`); }
-if (opt('shot')) { const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(opt('shot'), Buffer.from(r.data, 'base64')); }
+if (opt('shot')) { const r = await send('Page.captureScreenshot', opt('shot').endsWith('.jpg') ? { format: 'jpeg', quality: 86 } : { format: 'png' }); writeFileSync(opt('shot'), Buffer.from(r.data, 'base64')); }
 console.log(lines.length ? lines.join('\n') : '(no console output)');
 chrome.kill(); srv?.kill(); await sleep(500); execSync(`rm -rf ${PROFILE}`); process.exit(0);

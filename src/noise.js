@@ -18,10 +18,23 @@ export function fbm(x, y, { scale = 8, octaves = 4, seed = 1, stretchY = 1 } = {
   }
   return sum / norm;
 }
-export function computeNoise(size, opts = {}) {
-  const h = new Float32Array(size * size);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) h[y * size + x] = fbm(x / size, y / size, opts);
-  return h;
+// fbm() for every texel of a size × size tile: the same sums in the same order, so the same numbers to the last bit (a test compares them). But the four
+// random corners around a texel are shared by its neighbours, so they are drawn once per cell and row of cells, not once per texel.
+export function computeNoise(size, { scale = 8, octaves = 4, seed = 1, stretchY = 1 } = {}) {
+  const sum = new Float64Array(size * size), X0 = new Float64Array(size), X1 = new Float64Array(size), FX = new Float64Array(size); let amp = 0.5, norm = 0, freq = scale;
+  let a = new Float64Array(size), b = new Float64Array(size), c = new Float64Array(size), d = new Float64Array(size);
+  for (let o = 0; o < octaves; o++) {
+    const wy = freq * stretchY, s = seed + o * 7, corners = (l, r, y) => { for (let x = 0; x < size; x++) if (x && X0[x] === X0[x - 1]) { l[x] = l[x - 1]; r[x] = r[x - 1]; } else { l[x] = hash(X0[x], y, s); r[x] = hash(X1[x], y, s); } };
+    for (let x = 0; x < size; x++) { const w = (((x / size * freq) % freq) + freq) % freq, i = Math.floor(w); X0[x] = i; X1[x] = (i + 1) % freq; FX[x] = smooth(w - i); }
+    let row = NaN, next = NaN;
+    for (let y = 0, k = 0; y < size; y++) {
+      const w = (((y / size * freq * stretchY) % wy) + wy) % wy, i = Math.floor(w), fy = smooth(w - i);
+      if (i !== row) { if (i === next) { [a, b, c, d] = [c, d, a, b]; } else corners(a, b, i); row = i; next = (i + 1) % wy; corners(c, d, next); }
+      for (let x = 0; x < size; x++, k++) { const A = a[x], B = b[x], D = c[x], fx = FX[x]; sum[k] += amp * (A + (B - A) * fx + (D - A) * fy + (A - B - D + d[x]) * fx * fy); }
+    }
+    norm += amp; amp *= 0.5; freq *= 2;
+  }
+  const h = new Float32Array(size * size); for (let k = 0; k < h.length; k++) h[k] = sum[k] / norm; return h;
 }
 export const noiseKey = (size, opts = {}) => `${size}|${opts.scale ?? 8}|${opts.octaves ?? 4}|${opts.seed ?? 1}|${opts.stretchY ?? 1}`;
 export const parseKey = k => { const [size, scale, octaves, seed, stretchY] = k.split('|').map(Number); return { size, opts: { scale, octaves, seed, stretchY } }; };

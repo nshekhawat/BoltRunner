@@ -124,14 +124,14 @@ export class Obstacles {
   setBiome(inst, prebuilt = null) {
     const old = []; if (this.biome?.hcClones) { for (const m of this.biome.hcClones.values()) m.dispose(); this.biome.hcClones.clear(); }
     for (const [type, list] of Object.entries(this.pools)) if (type !== 'pickup' && type !== 'power') for (const g of list) { collectGeometries(g, old); this.scene.remove(g); } // pickups persist; only their shell changes
-    for (const g of this.active) if (g.userData.type !== 'pickup') { collectGeometries(g, old); this.scene.remove(g); }
-    this.active = this.active.filter(g => g.userData.type === 'pickup');
+    for (const g of this.active) if (!g.userData.def.pickup) { collectGeometries(g, old); this.scene.remove(g); }
+    this.active = this.active.filter(g => g.userData.def.pickup); // a power-up on the lane stays there too, or it could never be used again
     this.biome = inst; this.spawner.setFlavour(inst.def.chunkWeights); this.outlineMat.color.setHex(inst.def.palette.rim); this.pickOutline.color.setHex(inst.def.palette.rim); this.rimMat.color.copy(complement(inst.def.palette.sky)); this.beamMat.color.copy(this.rimMat.color); this.setBackgroundLuminance(this.sceneL); this.applyPlate(0);
     const { pools, shells } = prebuilt ?? (() => { const g = this.buildPools(inst); let r; do r = g.next(); while (!r.done); return r.value; })();
     this.pools = pools; for (const list of Object.values(pools)) for (const g of list) this.scene.add(g);
     this.pickups.forEach((p, i) => { const shell = p.getObjectByName('shell'); collectGeometries(shell, old); shell.clear(); shell.add(shells[i]); p.userData.anim = animParts(p.children[0]); });
     { const shell = this.power.getObjectByName('shell'); collectGeometries(shell, old); shell.clear(); } // the orb wears no biome shell: the icon is its identity
-    this.pools.pickup = this.pickups.filter(p => !p.visible); this.pools.power = this.power.visible ? [] : [this.power];
+    this.pools.pickup = this.pickups.filter(p => !this.active.includes(p)); this.pools.power = this.active.includes(this.power) ? [] : [this.power];
     return old;
   }
   // Contrast guarantee. The plate is black or white, depending on what is actually behind the pickup lane: display luminance > 0.176 → black, else
@@ -185,7 +185,7 @@ export class Obstacles {
     this.active.push(g); return g;
   }
 
-  // Fills ev: { passed: n, hit: obstacle|null, pickup: bool, hiss: bool, erupt: bool, beam: bool (a pickup's beam just switched on) }
+  // Fills ev: { passed: n, hit: obstacle|null, pickup: bool, hiss: bool, erupt: bool, beam: 'health' | 'power' | false (whose beam just switched on) }
   // Simulation only (fixed tick): positions live in userData.x, meshes are moved in render(). No traversal, no allocation.
   update(dt, speed, score, shields, ev, robotBoxes) {
     ev.passed = 0; ev.hit = null; ev.pickup = false; ev.power = null; ev.hiss = false; ev.erupt = false; ev.beam = false; ev.nearMiss = 0; ev.spawned = null; (ev.passedTypes ??= []).length = 0;
@@ -195,7 +195,7 @@ export class Obstacles {
       const g = this.active[i], u = g.userData, d = u.def;
       u.t += dt; u.px = u.x;
       u.x -= speed * (d.speedMult ?? 1) * dt;
-      if (d.pickup) { const tt = timeToPlayer(u.x, speed), on = tt <= C.PICKUP_BEAM_LEAD && tt > 0; if (on && !u.beamOn) ev.beam = true; u.beamOn = on; }
+      if (d.pickup) { const tt = timeToPlayer(u.x, speed), on = tt <= C.PICKUP_BEAM_LEAD && tt > 0; if (on && !u.beamOn && ev.beam !== 'health') ev.beam = d.power ? 'power' : 'health'; u.beamOn = on; }
       let dangerous = !d.pickup;
       if (d.telegraph) { // warn HAZARD_TELEGRAPH s before erupting at ~0.9 s away; stay up until passed
         const tt = timeToPlayer(u.x, speed), phase = tt <= 0.9 ? 2 : tt <= 0.9 + C.HAZARD_TELEGRAPH ? 1 : 0;

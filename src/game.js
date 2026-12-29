@@ -44,15 +44,17 @@ export class Game {
     this.sparks.reset(); this.sparksGot = 0; this.sparkRow = 0; this.arcN = 0; this.near = 0; this.cleanFrom = 0; this.cleanBest = 0; this.toldMissions = new Set(); this.missionT = 0; this.crew.hide(); hud.sparks(0); hud.modeline('');
     this.player.reset(); this.obstacles.reset(); this.obstacles.setDifficulty(this.mode);
     this.speed = 0; this.distance = 0; this.score = 0; this.time = 0; this.shields = C.SHIELDS_MAX;
-    this.combo = 0; this.maxCombo = 0; this.cleared = 0; this.penalty = 0; this.bonus = 0; this.invuln = 0; this.power = null; this.bubble = false; this.rocket = false; this.powersGot = 0; this.clearedBy = {}; this.sawNight = false; this.rec = []; this.recT = 0; hud.power(null); this.nextMilestone = C.MILESTONE; this.hitFlash = 0; this.beatBest = false; this.nextTier = Math.ceil((this.startSpeed + 0.01) / C.SPEED_TIER_STEP) * C.SPEED_TIER_STEP;
+    this.combo = 0; this.maxCombo = 0; this.cleared = 0; this.penalty = 0; this.bonus = 0; this.invuln = 0; this.power = null; this.bubble = false; this.rocket = false; this.slowT = 0; this.setPace(); this.powersGot = 0; this.clearedBy = {}; this.sawNight = false; this.rec = []; this.recT = 0; hud.power(null); this.nextMilestone = C.MILESTONE; this.hitFlash = 0; this.beatBest = false; this.nextTier = Math.ceil((this.startSpeed + 0.01) / C.SPEED_TIER_STEP) * C.SPEED_TIER_STEP;
     hud.score(0); hud.timer(0); hud.shields(this.shields, C.SHIELDS_MAX); hud.combo(0);
   }
+  // The first health beam and Slow-Mo both slow time down, and either can end first: so the pace is worked out here, never set back by hand.
+  setPace() { this.timeScale = this.slowT > 0 || this.power?.kind === 'slowmo' ? C.SLOW_PACE : 1; }
   setState(s) { this.prevState = this.state; this.state = s; this.stateTime = 0; hud.menu(s === 'MENU', store.best, store.bestTime); hud.pause(s === 'PAUSED'); if (s !== 'CRASHED') hud.end(false); this.emit('state', s); }
   startRun() {
     if (this.kind === 'daily' && store.daily.day !== this.plan.key) { delete store.records.daily; delete store.ghosts.daily; } // a new day, a new course: yesterday's best does not count
     this.resetRun(); this.ghostData = this.echo ? null : store.ghosts[this.runKey] ?? null; this.setState('COUNTDOWN'); this.countdownStep = -1; }
   pause() { if (this.state === 'PLAYING' || this.state === 'COUNTDOWN') { this.pausedFrom = this.state; this.setState('PAUSED'); } }
-  resume() { if (this.state === 'PAUSED') { this.state = this.pausedFrom; hud.pause(false); this.emit('state', this.state); } }
+  resume() { if (this.state === 'PAUSED' && !this.onBreak) { this.state = this.pausedFrom; hud.pause(false); this.emit('state', this.state); } } // the break card has its own button
 
   jumpPressed() {
     if (!this.ready || this.settings?.visible || this.onBreak) return; // audio not unlocked yet / a settings or break card is open
@@ -61,7 +63,7 @@ export class Game {
       case 'SELECT': this.select?.pick(); break;
       case 'CRASHED': if (this.stateTime > 1.5) this.startRun(); break;
       case 'PAUSED': this.resume(); break;
-      case 'PLAYING': case 'COUNTDOWN': this.inPress = true; if (this.slowT > 0) { this.slowT = 0; this.timeScale = 1; hud.message('', 0); } break; // latched; consumed by the next tick. Any press skips the tutorial beat
+      case 'PLAYING': case 'COUNTDOWN': this.inPress = true; if (this.slowT > 0) { this.slowT = 0; this.setPace(); hud.message('', 0); } break; // latched; consumed by the next tick. Any press skips the tutorial beat
     }
   }
   jumpReleased() { this.inRelease = true; }
@@ -98,7 +100,7 @@ export class Game {
     const H = hud.el; hud.mode(this.mode);
     H.mode.onclick = () => { this.setMode(this.mode === 'kid' ? 'normal' : this.mode === 'normal' ? 'nofail' : 'kid'); this.emit('modeChanged', this.mode); this.emit('click'); };
     H.again.onclick = () => { this.startRun(); this.emit('click'); };
-    H.menuBtn.onclick = () => { this.setState('MENU'); this.emit('click'); };
+    H.menuBtn.onclick = () => { this.resetRun(); this.setState('MENU'); this.emit('click'); };
     H.mute.onclick = () => this.emit('mute');
   }
   get speedCap() { return C.SPEED_CAP[this.mode]; }
@@ -107,7 +109,7 @@ export class Game {
   tick(dt) {
     this.consumeInput();
     this.stateTime += dt;
-    if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) this.timeScale = 1; }
+    if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) this.setPace(); }
     const p = this.player;
     if (this.state === 'COUNTDOWN') {
       const step = Math.min(3, Math.floor(this.stateTime));
@@ -135,7 +137,7 @@ export class Game {
       if (ev.nearMiss) { this.near += ev.nearMiss; this.bonus += ev.nearMiss * C.NEAR_MISS_BONUS; this.emit('nearMiss'); }
       if (ev.power) this.activatePower(ev.power);
       if (ev.hiss) this.emit('hiss'); if (ev.erupt) this.emit('erupt');
-      if (ev.beam) { this.needBg = true; this.emit('beam'); if (!this.tutorialDone) { this.tutorialDone = true; this.slowT = 1.0; this.timeScale = 0.6; hud.message('💙 HEALTH', 1.4, true); this.emit('tutorial'); } } // first-seen beat, once per session
+      if (ev.beam) { this.needBg = true; this.emit('beam'); if (ev.beam === 'health' && !this.tutorialDone) { this.tutorialDone = true; this.slowT = 1.0; this.setPace(); hud.message('💙 HEALTH', 1.4, true); this.emit('tutorial'); } } // first health pickup, once per session; a power-up shows its own icon
       if (ev.pickup) { this.shields = Math.min(C.SHIELDS_MAX, this.shields + 1); hud.shields(this.shields, C.SHIELDS_MAX); this.emit('pickup'); }
       if (ev.hit && this.bubble) { this.bubble = false; this.endPower(); this.invuln = C.INVULN_TIME; this.emit('bubblePop'); ev.hit = null; } // Shield Bubble absorbs one hit
       if (ev.hit) {
@@ -143,7 +145,7 @@ export class Game {
         this.combo = 0; this.invuln = C.INVULN_TIME; this.hitFlash = C.INVULN_TIME; if (this.kind !== 'daily') this.obstacles.spawner.hit(); // fairness: the next chunk is easy
         this.cleanBest = Math.max(this.cleanBest, this.distance - this.cleanFrom); this.cleanFrom = this.distance;
         hud.shields(this.shields, C.SHIELDS_MAX); hud.combo(0); this.emit('hit', ev.hit);
-        if (this.shields <= 0) { const st = this.stats(); this.setState('CRASHED'); hud.end(true, st); this.emit('crashed', st); }
+        if (this.shields <= 0) { const st = this.stats(); this.slowT = 0; this.endPower(); this.setPace(); this.setState('CRASHED'); hud.end(true, st); this.emit('crashed', st); }
       }
     }
     if (this.state === 'CRASHED') { this.hitFlash = Math.max(0, this.hitFlash - dt); this.sparks.tick(dt, this.speed, -99); this.speed = Math.max(0, this.speed - 30 * dt); this.player.update(dt); this.obstacles.update(dt, this.speed, this.score, C.SHIELDS_MAX, this.ev, NO_BOXES); }
@@ -179,10 +181,10 @@ export class Game {
   // ---- Power-ups: 5–8 s each, on-screen timer ring, never two at once ----
   activatePower(kind) {
     this.endPower(); this.power = { kind, t: C.POWER_TIME[kind], dur: C.POWER_TIME[kind] }; this.powersGot++; this.powerShown = -1;
-    if (kind === 'shield') this.bubble = true; else if (kind === 'slowmo') this.timeScale = 0.6; else if (kind === 'rocket') this.rocket = true;
+    if (kind === 'shield') this.bubble = true; else if (kind === 'rocket') this.rocket = true; this.setPace();
     hud.message({ shield: '🛡️ SHIELD', slowmo: '⏳ SLOW-MO', rocket: '🚀 ROCKET!' }[kind], 1.2, true, true); this.emit('power', kind);
   }
-  endPower() { if (!this.power) return; const k = this.power.kind; this.power = null; if (k === 'shield') this.bubble = false; if (k === 'slowmo' && this.slowT <= 0) this.timeScale = 1; if (k === 'rocket') { this.rocket = false; this.player.vy = 0; } hud.power(null); }
+  endPower() { if (!this.power) return; const k = this.power.kind; this.power = null; if (k === 'shield') this.bubble = false; this.setPace(); if (k === 'rocket') { this.rocket = false; this.player.vy = 0; } hud.power(null); }
   updatePower(dt) { if (!this.power) return; this.power.t -= dt / this.timeScale; if (this.power.t <= 0) this.endPower(); }
   // ---- Ghost: record y at 10 Hz (quantised to 1/20 u); replay the saved best run beside the robot ----
   record(dt) { this.recT += dt; if (this.recT >= 0.1 && this.rec.length < 6000) { this.recT -= 0.1; this.rec.push(Math.min(127, Math.round(this.player.y * 20))); } }

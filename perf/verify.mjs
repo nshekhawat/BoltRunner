@@ -1,6 +1,7 @@
 // The checks behind the graphics work, run on the real GPU through check.mjs. Nothing here is timed, so jobs run three at a time.
-// usage: node perf/verify.mjs [smoke] [contrast] [readability] [memory] [turn] [lost] [shots=before|after] [--save]
+// usage: node perf/verify.mjs [smoke] [runs] [contrast] [readability] [memory] [turn] [lost] [shots=before|after] [--save]
 //   smoke        every world on every tier, played by the autopilot: no exceptions, shader errors, warnings or 404s, and nothing a foot throws up rises above C.SPRAY_TOP
+//   runs         what one run may not leave behind for the next: Slow-Mo, a power-up on the lane, a moving floor; whose beam it is; the break card
 //   contrast     bolt.contrastTest() on High and Medium: the health pickup reaches 4.5:1 in every world, mood and palette
 //   readability  bolt.readabilityTest() on every tier against perf/readability-baseline.json; --save records that file instead
 //   memory       ten world switches on every tier: renderer.info.memory must come back to the same numbers
@@ -22,6 +23,15 @@ const job = (name, query, code, done, extra = []) => queue.push(() => new Promis
 const verdict = (ok, text) => { if (!ok) failed = true; console.log(`${ok ? '✔' : '✖'} ${text}`); };
 
 if (args.includes('smoke')) for (const t of TIERS) for (const w of WORLDS) job(`smoke ${t} ${w}`, `bench=1&q=${t}&biomes=${w}&secs=8&seed=3`, `(async()=>{const S=bolt.spray,update=S.update;let top=0;S.update=(...a)=>{update.apply(S,a);for(let i=0;i<S.max;i++)if(S.life[i]>0&&S.kind[i]<3)top=Math.max(top,S.pos[i*3+1]+S.look[i*4]/2)};const r=await bolt.bench.done;return{n:Object.values(r.biomes)[0].frames,programs:bolt.renderer.info.programs.length,top}})()`, (v, bad) => bad.length || verdict(v.n > 60 && v.top > 0 && v.top <= 1.2, `smoke ${t} ${w}: ${v.n} frames, ${v.programs} programs, clean console, spray up to ${v.top.toFixed(2)} u (limit 1.2)`));
+if (args.includes('runs')) job('runs', 'q=low&biome=desert', `(async()=>{const b=bolt,g=b.game,O=g.obstacles,out={},T=1/120,key=c=>dispatchEvent(new KeyboardEvent('keydown',{code:c}));b.renderer.setAnimationLoop(null);if(!g.ready)key('Space');
+const run=()=>{g.setMode('kid');g.startRun();for(let i=0;i<600&&g.state!=='PLAYING';i++)g.tick(T);O.hold(true)},put=(t,x)=>{const o=O.spawn(t);o.userData.x=o.userData.px=x;return o},crash=()=>{g.shields=1;g.invuln=0;g.bubble=false;put('small',0.2);for(let i=0;i<30&&g.state==='PLAYING';i++)g.tick(T);return g.state==='CRASHED'};
+run();put('power',14);for(let i=0;i<20;i++)g.tick(T);out['the beam of a power-up is not called HEALTH']=!g.tutorialDone&&g.timeScale===1;
+run();g.activatePower('slowmo');put('pickup',14);for(let i=0;i<20;i++)g.tick(T);const beat=g.tutorialDone&&g.slowT>0;for(let i=0;i<140;i++)g.tick(T);out['Slow-Mo outlasts the first health beam']=beat&&g.slowT<=0&&g.power?.kind==='slowmo'&&g.timeScale<1;
+run();g.activatePower('slowmo');const slow=g.timeScale<1,c=crash();out['a crash in Slow-Mo ends it']=slow&&c&&g.timeScale===1&&!g.power;
+const moving=g.speed>0;document.getElementById('menubtn').click();const y=g.player.y;out['Menu after a crash stands still']=moving&&g.state==='MENU'&&g.speed===0&&y===0&&!O.active.length;
+run();const p=put('power',30);b.switchBiome('city');const kept=O.active.includes(p)&&p.parent===b.scene;run();out['a power-up survives a change of world']=kept&&O.pools.power.length===1&&p.parent===b.scene;
+run();g.sessionLimit=1;g.sessionT=1;g.tick(T);const card=g.onBreak;key('KeyP');const held=g.state==='PAUSED';document.getElementById('breakbtn').click();out['P does not start the game behind the break card']=card&&held&&g.state==='PLAYING';
+return out})()`, v => { for (const [k, ok] of Object.entries(v)) verdict(ok, `runs: ${k}`); });
 if (args.includes('contrast')) for (const t of TIERS.slice(0, 2)) job(`contrast ${t}`, `q=${t}`, 'bolt.contrastTest()', v => { for (const w of WORLDS) { const R = v.results.filter(r => r.biome === w), m = R.reduce((a, b) => (b.ratio < a.ratio ? b : a)); verdict(R.every(r => r.pass), `contrast ${v.tier} ${w}: ${R.length} cases, worst ${m.ratio}:1 (${m.phase}, ${m.palette})`); } });
 const base = {};
 if (args.includes('readability')) for (const t of TIERS) job(`readability ${t}`, `q=${t}`, `bolt.readabilityTest({raw:${save}})`, v => {

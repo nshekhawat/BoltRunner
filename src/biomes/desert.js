@@ -31,12 +31,12 @@ export default {
     const rockNormal = heightToNormal(rockH, S, 3.5); yield;
     const ribs = makeNoiseTexture(S, { scale: 8, octaves: 4, seed: 61 });
     const cactusMap = canvasTexture(S, (x, y) => { const r = ribs[y * S + x], spine = (x % 21 < 3 && y % 16 < 3) ? 95 : 0; return [clamp255(66 + r * 46 + spine), clamp255(92 + r * 50 + spine), clamp255(52 + r * 30 + spine * 0.7)]; }); yield;
-    const twigs = T.cardTexture(S, (g, n) => { const R = ctx.rnd(5); for (let i = 0; i < 90; i++) { const v = 90 + R() * 90; g.strokeStyle = `rgb(${v * 1.25 | 0},${v | 0},${v * 0.62 | 0})`; g.lineWidth = 1 + R() * 1.8; g.beginPath(); const a = R() * 6.28, r = n * 0.46; g.moveTo(n / 2 + Math.cos(a) * r, n / 2 + Math.sin(a) * r); g.quadraticCurveTo(R() * n, R() * n, n / 2 + Math.cos(a + 2 + R()) * r * R(), n / 2 + Math.sin(a + 2 + R()) * r * R()); g.stroke(); } }, [150, 120, 75]);
+    const twigs = T.cardTexture(S, (g, n) => { const R = ctx.rnd(5); for (let i = 0; i < 90; i++) { const v = 104 + R() * 103; g.strokeStyle = `rgb(${v * 1.25 | 0},${v | 0},${v * 0.62 | 0})`; g.lineWidth = 1 + R() * 1.8; g.beginPath(); const a = R() * 6.28, r = n * 0.46; g.moveTo(n / 2 + Math.cos(a) * r, n / 2 + Math.sin(a) * r); g.quadraticCurveTo(R() * n, R() * n, n / 2 + Math.cos(a + 2 + R()) * r * R(), n / 2 + Math.sin(a + 2 + R()) * r * R()); g.stroke(); } }, [172, 138, 86]); // pale straw: it has to stand out from the sand at dawn
     const grass = T.cardTexture(S, (g, n) => { const R = ctx.rnd(9); for (let i = 0; i < 60; i++) { const v = 120 + R() * 80, x = n * (0.3 + R() * 0.4); g.strokeStyle = `rgb(${v * 1.12 | 0},${v * 0.95 | 0},${v * 0.55 | 0})`; g.lineWidth = 1.5 + R() * 2.5; g.beginPath(); g.moveTo(x, n); g.quadraticCurveTo(x + (R() - 0.5) * 30, n * 0.5, x + (R() - 0.5) * n * 0.9, n * (0.05 + R() * 0.5)); g.stroke(); } }, [170, 145, 85]); yield;
     return {
       rock: std({ map: rockMap, normalMap: rockNormal, roughness: 0.95, metalness: 0 }), grass: ctx.leafy(grass, { wind: 0.09, glow: [0.5, 0.42, 0.26] }), // dry stalks: straw rather than green, and weak: bright gold belongs to the sparks
       cactus: std({ map: cactusMap, roughness: 0.72 }), spine: std({ color: 0xf5f0d0, roughness: 0.9 }), flower: std({ color: 0xff6aa0, emissive: 0x802040, emissiveIntensity: 0.3 }),
-      feather: std({ color: 0x3a2a24, roughness: 0.9 }), skin: std({ color: 0xd86a50, roughness: 0.7 }), beak: std({ color: 0xf0d080, roughness: 0.6 }),
+      feather: std({ color: 0x2a1d19, roughness: 0.9 }), skin: std({ color: 0xd86a50, roughness: 0.7 }), beak: std({ color: 0xf0d080, roughness: 0.6 }),
       vent: std({ map: ST.metalMap, roughnessMap: ST.metalRough, normalMap: ST.metalNormal, color: 0x8a8f98, roughness: 1, metalness: 0.9 }),
       dark: std({ color: 0x3b3f4a, roughness: 0.5, metalness: 0.6 }),
       steam: ctx.puffy(0xf4ece0, 0.8),
@@ -48,7 +48,7 @@ export default {
   },
 
   ground: { // wind-rippled sand with pebbles; a few damp patches
-    surface: { relief: 2.6, gain: 1.3, wetTint: 0x64584a, damp: 0.4 }, bump: 0.26, levels: [-0.6, 0.3],
+    surface: { relief: 2.6, swell: 0.5, gain: 1.5, wetTint: 0x64584a, damp: 0.4 }, bump: 0.26, levels: [-0.6, 0.3],
     *field(o, S) {
       const grain = computeNoise(S, { scale: 64, octaves: 3, seed: 11 }), wide = computeNoise(S, { scale: 3, octaves: 4, seed: 12 }), bend = computeNoise(S, { scale: 4, octaves: 3, seed: 13 }), sand = warp(computeNoise(S, { scale: 6, octaves: 5, seed: 3 }), wide, bend, S, 0.45); yield; // bent: a low sun shows every straight line
       const peb = scatter(S, S, TILE, TILE, 74, 260, 0.018, 0.09, 1.3); yield;
@@ -89,6 +89,8 @@ export default {
     { every: [8, 18], z: [-13, -3.4], scale: [0.5, 1.5], make: (ctx, M, i) => { const g = ctx.prim.group(), G = ctx.geo; g.add(G.rock(M.rock, [0.9, 0.62, 0.7], 0, 0.22, 0, { seed: i + 1 }), G.rock(M.rock, [0.34, 0.26, 0.3], 0.95, 0.08, 0.35, { seed: i + 20, detail: 2 }), G.rock(M.rock, [0.2, 0.15, 0.2], -0.8, 0.05, 0.5, { seed: i + 40, detail: 2 })); return g; } },
     { every: [1.4, 3.2], z: [-13, -2.4], scale: [0.6, 1.5], cover: true, make: (ctx, M, i) => ctx.prim.group().add(ctx.geo.tuft(M.grass, 0.9, 0.62, 3, i)) },
     { every: [3, 5], z: [2.4, 5], scale: [0.4, 0.8], cover: true, make: (ctx, M, i) => ctx.prim.group().add(i % 3 ? ctx.geo.tuft(M.grass, 0.8, 0.5, 2, i + 60) : ctx.geo.rock(M.rock, [0.3, 0.2, 0.26], 0, 0.05, 0, { seed: i + 70, detail: 2 })) },
+    { every: [2.6, 5.5], z: [-9, -2.6], scale: [0.8, 1.7], cover: true, make: (ctx, M, i) => ctx.geo.pebbles(M.rock, 4, 0.24, 0.8, i + 3) },
+    { every: [4, 8], z: [2.7, 5.4], scale: [0.6, 1.2], cover: true, make: (ctx, M, i) => ctx.geo.pebbles(M.rock, 3, 0.2, 0.7, i + 90) },
     { every: [60, 140], z: [-30, -20], shade: 0, make: (ctx, M) => { const g = ctx.prim.group(), m = ctx.geo.smoke(M.dust, 5, 9); m.name = 'devil'; g.add(m); return g; }, update: (g, dt) => { g.rotation.y += dt * 2.5; } }, // dust devil (named: it spins, so it must not be merged into the band)
   ],
   particles: {
@@ -103,8 +105,8 @@ export default {
     tall: { impact: 'thud', makeMesh: (ctx, M) => cactus(ctx, M, 0.8, 1.9, 2) },
     wide: { impact: 'thud', makeMesh: (ctx, M) => { const g = ctx.prim.group(); [[-0.85, 0.9, 0], [0, 1.2, 1], [0.85, 0.85, 0]].forEach(([x, h, arms]) => { const c = cactus(ctx, M, 0.7, h, arms); c.position.x = x; g.add(c); }); return g; } },
     flyer: { impact: 'flap', makeMesh: (ctx, M) => { const { prim: P } = ctx, g = P.group(); // vulture flying toward the robot (head at -x), wings flap in ±z
-      g.add(P.sphere(0.27, M.feather, 0.05, 0, 0, 12), P.sphere(0.12, M.skin, -0.3, 0.12, 0, 10), P.cone(0.05, 0.16, M.beak, -0.44, 0.1, 0, 6).rotateZ(Math.PI / 2), P.box(0.3, 0.05, 0.22, M.feather, 0.36, 0.02, 0));
-      for (const side of [-1, 1]) { const w = P.box(0.34, 0.04, 0.5, M.feather, 0, 0.1, 0); w.geometry.translate(0, 0, side * 0.35); w.name = 'flap'; w.userData.side = side; w.userData.base = -side * 0.75; w.rotation.x = -side * 0.75; g.add(w); }
+      const trunk = P.sphere(0.25, M.feather, 0.06, 0, 0, 14); trunk.scale.set(1.25, 0.95, 0.9); g.add(trunk, P.cyl(0.055, 0.075, 0.2, M.skin, -0.24, 0.12, 0, 10).rotateZ(0.9), P.sphere(0.1, M.skin, -0.33, 0.16, 0, 12), P.cone(0.045, 0.13, M.beak, -0.43, 0.14, 0, 8).rotateZ(Math.PI / 2 + 0.15), P.cone(0.024, 0.07, M.beak, -0.485, 0.105, 0, 6).rotateZ(Math.PI * 0.95)); for (let k = 0; k < 9; k++) { const a = k * 0.698, t = P.sphere(0.04, M.beak, -0.19, 0.09 + Math.cos(a) * 0.075, Math.sin(a) * 0.085, 6); g.add(t); } for (const s of [-1, 1]) g.add(P.sphere(0.018, M.dark, -0.375, 0.19, s * 0.07, 6), P.box(0.08, 0.02, 0.05, M.skin, -0.37, 0.215, s * 0.065), P.cyl(0.018, 0.018, 0.16, M.skin, 0.2, -0.2, s * 0.08, 6).rotateZ(0.7)); for (let k = -2; k <= 2; k++) { const t = P.box(0.32, 0.022, 0.075, M.feather, 0.42, 0.02, k * 0.055); t.rotation.set(0, -k * 0.13, -0.08); g.add(t); } // bald head, a collar of down, a fan of a tail
+      for (const side of [-1, 1]) { const w = ctx.geo.wing(M.feather, 0.46, 0.64, side, 4); w.position.y = 0.1; w.name = 'flap'; w.userData.side = side; w.userData.base = -side * 0.75; w.rotation.x = -side * 0.75; g.add(w); }
       return g; } },
     hazard: { impact: 'steam', makeMesh: (ctx, M) => { const { prim: P, THREE } = ctx, g = P.group(); g.add(P.cyl(0.55, 0.65, 0.35, M.vent, 0, 0.17, 0, 12), P.cyl(0.3, 0.3, 0.12, M.dark, 0, 0.4, 0, 12));
       const steam = ctx.geo.smoke(M.steam, 1.25, 1.6, 0.4); steam.name = 'plume'; steam.userData.noOutline = true; g.add(steam); return g; } },

@@ -5,6 +5,7 @@ import { computeNoise, smooth, take } from './noise.js';
 import { mulberry32 } from './daily.js';
 
 export const TILE = 10; // u covered by one repeat, along x and in depth
+export const GRID = 2.5; // u. The widest cell of the ground's mesh; the finer ones are halves and quarters of it, and the period is a multiple
 export const PERIOD = 200, BAND_X = -60; // u. Relief, slow noise and props all repeat after this much scroll; the bands of props begin at BAND_X, far enough left for the orbiting cameras
 export const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, step = (a, b, x) => smooth(clamp((x - a) / (b - a))), mod = (a, n) => ((a % n) + n) % n;
 
@@ -71,22 +72,33 @@ export function* loadGround(def, S) { return take(groundKey(def.id, S)) ?? (yiel
 export const buildGroundSync = (def, S) => { const g = buildGround(def, S); let r; do r = g.next(); while (!r.done); return r.value; };
 
 // ---- The lie of the land: one formula, written once for the shader (it lifts the ground mesh) and once for the CPU (props stand on it) -------------
-// Rolling hills beside the track, periodic over 200 u of scroll and exactly flat within 14 u of the lane, so gameplay geometry never moves. A world with
-// surface.water has a river there instead: its middle and its width wander along x, its bed cuts in below the lane, the hills stand back behind it, and
-// what stays exactly flat is the first 6 u. p = (x including the scroll, z).
+// Rolling hills far beside the track; near it swells of sand, snow or earth (surface.swell: their height), with a low bank along both edges of the track.
+// All of it repeats after 200 u of scroll, and FLAT u to either side of the track's middle it is exactly flat, so gameplay geometry never moves. A world with
+// surface.water has a river as well: its middle and its width wander along x, its bed cuts in below the lane, the hills stand back behind it and the swells
+// end at its bank. p = (x including the scroll, z).
+export const FLAT = 2.4;
 const WAVE = 2 * Math.PI / PERIOD, BANK = [2, 0.6]; // BANK: the bed rises from this far inside the river's edge to this far outside it
-export const landOf = s => ({ hills: [s.relief ?? 0, ...(s.water ? [20, 42] : [14, 36])], river: s.water ? [s.water.mid, s.water.half, s.water.level, s.water.depth] : [0, 0, 0, 0] });
+export const landOf = s => ({ hills: [s.relief ?? 0, ...(s.water ? [20, 42] : [14, 36]), s.swell ?? 0], river: s.water ? [s.water.mid, s.water.half, s.water.level, s.water.depth] : [0, 0, 0, 0] });
 export const RELIEF_GLSL = `
-uniform vec3 uHills; uniform vec4 uRiver; // uRiver: z of its middle, half its width, level of the water, depth of the bed (0 = no river)
+uniform vec4 uHills, uRiver; // uRiver: z of its middle, half its width, level of the water, depth of the bed (0 = no river)
 float riverSide(vec2 p) { float k = ${WAVE.toFixed(10)}; return abs(p.y - uRiver.x - 0.65 * sin(p.x * k * 2.0 + 1.0) - 0.35 * sin(p.x * k * 5.0)) - uRiver.y - 0.4 * sin(p.x * k * 3.0 + 2.0); } // distance to the river's edge: below 0 in the water
+float swell(vec2 p) {
+  float k = ${WAVE.toFixed(10)}, a = abs(p.y - 0.25), u = 0.5 + 0.5 * sin(p.x * k * 21.0 + p.y * 0.25 + 1.8 * sin(p.x * k * 5.0 + p.y * 0.55)), v = 0.5 + 0.5 * sin(p.y * 1.15 - p.x * k * 9.0 + 1.7 * sin(p.x * k * 13.0 - p.y * 0.3)); // u: along the track, v: across it. Together they make mounds
+  float h = smoothstep(${FLAT.toFixed(1)}, 5.2, a) * (0.2 * u + 0.8 * u * v) + smoothstep(${FLAT.toFixed(1)}, 3.1, a) * (1.0 - smoothstep(3.1, 4.4, a)) * (0.2 + 0.26 * v);
+  return uHills.w * h * (uRiver.w > 0.0 ? 1.0 - smoothstep(4.6, 5.8, -p.y) : 1.0);
+}
 float relief(vec2 p) {
-  float k = ${WAVE.toFixed(10)}, h = uHills.x * smoothstep(uHills.y, uHills.z, -p.y) * (0.55 + 0.32 * sin(p.x * k * 4.0 + p.y * 0.17) + 0.2 * sin(p.x * k * 9.0 - p.y * 0.29) + 0.1 * sin(p.x * k * 19.0 + p.y * 0.41));
+  float k = ${WAVE.toFixed(10)}, h = swell(p) + uHills.x * smoothstep(uHills.y, uHills.z, -p.y) * (0.55 + 0.32 * sin(p.x * k * 4.0 + p.y * 0.17) + 0.2 * sin(p.x * k * 9.0 - p.y * 0.29) + 0.1 * sin(p.x * k * 19.0 + p.y * 0.41));
   return uRiver.w > 0.0 ? h - uRiver.w * (1.0 - smoothstep(${(-BANK[0]).toFixed(1)}, ${BANK[1].toFixed(1)}, riverSide(p))) * smoothstep(6.0, 7.2, -p.y) : h;
 }
 `;
 export const riverSide = (w, x, z) => Math.abs(z - w.mid - 0.65 * Math.sin(x * WAVE * 2 + 1) - 0.35 * Math.sin(x * WAVE * 5)) - w.half - 0.4 * Math.sin(x * WAVE * 3 + 2);
+export function swellAt(surf, x, z) {
+  if (!surf.swell) return 0; const a = Math.abs(z - 0.25), u = 0.5 + 0.5 * Math.sin(x * WAVE * 21 + z * 0.25 + 1.8 * Math.sin(x * WAVE * 5 + z * 0.55)), v = 0.5 + 0.5 * Math.sin(z * 1.15 - x * WAVE * 9 + 1.7 * Math.sin(x * WAVE * 13 - z * 0.3));
+  return surf.swell * (step(FLAT, 5.2, a) * (0.2 * u + 0.8 * u * v) + step(FLAT, 3.1, a) * (1 - step(3.1, 4.4, a)) * (0.2 + 0.26 * v)) * (surf.water ? 1 - step(4.6, 5.8, -z) : 1);
+}
 export function reliefAt(surf, x, z) {
-  const { hills: [up, a, b] } = landOf(surf), w = surf.water, h = up * step(a, b, -z) * (0.55 + 0.32 * Math.sin(x * WAVE * 4 + z * 0.17) + 0.2 * Math.sin(x * WAVE * 9 - z * 0.29) + 0.1 * Math.sin(x * WAVE * 19 + z * 0.41));
+  const { hills: [up, a, b] } = landOf(surf), w = surf.water, h = swellAt(surf, x, z) + up * step(a, b, -z) * (0.55 + 0.32 * Math.sin(x * WAVE * 4 + z * 0.17) + 0.2 * Math.sin(x * WAVE * 9 - z * 0.29) + 0.1 * Math.sin(x * WAVE * 19 + z * 0.41));
   return w ? h - w.depth * (1 - step(-BANK[0], BANK[1], riverSide(w, x, z))) * step(6, 7.2, -z) : h;
 }
 

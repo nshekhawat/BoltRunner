@@ -7,9 +7,10 @@ import { noting } from '../noise.js';
 import { mulberry32, hashDay } from '../daily.js';
 export const NOISE_LISTS = {}; // biome id → noise field keys it requested (learned on first build; main.js persists and prefetches them)
 import * as geo from './geo.js';
+import * as street from './street.js';
 const { groundShade } = geo;
 import { beamMaterial, cone, shaft, shaftMaterial } from '../light.js';
-import { TILE, WET, PERIOD, BAND_X, loadGround, makeWetAt, reliefAt, fordGap } from '../ground.js';
+import { TILE, WET, PERIOD, BAND_X, GRID, FLAT, loadGround, makeWetAt, reliefAt, fordGap } from '../ground.js';
 export { BIOMES, BIOME_IDS } from './registry.js';
 
 const shadowed = m => { m.castShadow = true; m.receiveShadow = true; return m; };
@@ -28,7 +29,7 @@ const prim = {
 function makeCtx(shared, inst) {
   const track = t => { inst.textures.add(t); return t; };
   return {
-    THREE, prim, geo, cone, shared, S: 256, viewDir: new THREE.Vector3(...C.CAMERA_LOOK).sub(new THREE.Vector3(...C.CAMERA_POS)).normalize(), // chase-camera view direction (face decor toward it)
+    THREE, prim, geo, street, cone, shared, S: 256, viewDir: new THREE.Vector3(...C.CAMERA_LOOK).sub(new THREE.Vector3(...C.CAMERA_POS)).normalize(), // chase-camera view direction (face decor toward it)
     leafy: (map, o = {}) => { const { wind = 0.05, glow, ...r } = o, m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, vertexColors: true, ...r }); m.userData.wind = wind; if (glow) m.userData.glow = glow; return m; }, // foliage card material. glow: colour of the sunlight that comes through the leaves
     puffy: (color, opacity = 0.5, dusty) => { const m = new THREE.MeshBasicMaterial({ map: shared.textures.smoke, color, opacity, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }); if (dusty) m.userData.dusty = m.color.clone(); return m; }, // steam / dust. dusty: it takes the light of the hour, for scenery; a hazard keeps its brightness at night
     std: o => new THREE.MeshStandardMaterial(o), basic: o => new THREE.MeshBasicMaterial(o),
@@ -58,11 +59,13 @@ export function dressGround(inst, shared, maps) {
 const materialsOf = inst => Object.values(inst.M).flatMap(v => v.isMaterial ? v : Object.values(v)).filter(m => m?.isMaterial); // M holds materials, lists and groups of them
 export function ownMaterial(inst, m) { if (!(inst.own ??= new Set([inst.groundMat, inst.laneMat, ...materialsOf(inst)])).has(m)) console.error(`${inst.def.id}: a mesh has a material that is not one of its world's`); }
 
-// 400 × 170 u of ground, z from 30 to −140. Subdivided only where the shader bends it: into cells of 2.5 u for hills, into much finer rows along the banks of a river.
+// 405 × 170 u of ground, z from 30 to −140 (a little longer than what is seen, because it slides by up to one cell). Subdivided only where the shader bends it: cells of 2.5 u
+// for hills, down to a quarter of that where the chase camera sees the swells beside the track up close, and fine rows along the banks of a river.
 function groundPlane(surf) {
-  if (!surf.water) return new THREE.PlaneGeometry(400, 170, surf.relief ? 160 : 1, surf.relief ? 68 : 1);
-  const rows = []; for (let z = -140; z < 30; z += z < -22 ? 2.5 : z < -5.8 ? 0.4 : 36) rows.push(z); rows.push(30); // far to near, as PlaneGeometry counts them
-  const g = new THREE.PlaneGeometry(400, 170, 160, rows.length - 1), P = g.attributes.position; for (let i = 0; i < P.count; i++) P.setY(i, -55 - rows[(i / 161) | 0]); return g;
+  if (!surf.relief && !surf.swell) return new THREE.PlaneGeometry(405, 170).translate(2.5, 0, 0);
+  const cols = [], rows = []; for (let x = -200; x <= 205; x += x < -15 || x >= 100 ? GRID : x < 45 ? GRID / 4 : GRID / 2) cols.push(x);
+  for (let z = WET.laneZ - FLAT; z > -140; z -= z > (surf.water ? -5.4 : -15) ? 0.55 : surf.water && z > -22 ? 0.4 : 2.5) rows.unshift(z); rows.unshift(-140); for (let z = WET.laneZ + FLAT; z < 9; z += 0.6) rows.push(z); rows.push(30); // far to near, as PlaneGeometry counts them. Rows lie exactly on both edges of the flat strip: the lane lies on it, 12 mm up
+  const n = cols.length, g = new THREE.PlaneGeometry(400, 170, n - 1, rows.length - 1), P = g.attributes.position; for (let i = 0; i < P.count; i++) { P.setX(i, cols[i % n]); P.setY(i, -55 - rows[(i / n) | 0]); } return g;
 }
 const inMirror = (root, layer) => root.traverse(o => o.layers.enable(layer)); // camera layers of the river's reflection: 1 = on High and Medium, 2 = on High only (river.js)
 
@@ -83,15 +86,15 @@ function* build(def, shared, size) {
   // Parallax layers: one mesh per material holding two periods of the strip, so it wraps seamlessly by jumping back one period.
   // They scroll slower than the ground, so their shadows would slide over it: they stay out of the shadow pass.
   for (let i = 0; i < def.parallax.length; i++) { const L = def.parallax[i];
-    const a = doubleAlongX(mergeStatic(L.makeLayer(ctx, inst.M, i)), L.len); a.position.set(-20, L.y, L.z); a.traverse(o => { o.castShadow = false; }); inst.root.add(a);
-    if (surf.mirror && i === 0) { const r = a.clone(); r.name = 'mirror'; r.scale.y = -1; for (const c of [...r.children]) if (c.material === inst.M.concrete || c.material === inst.M.sign || inst.M.neon?.includes(c.material)) r.remove(c); // dull parts never read in a reflection; signs and neon read too well (upside-down words beside the robot)
+    const made = L.makeLayer(ctx, inst.M, i), a = doubleAlongX(mergeStatic(made.next ? yield* made : made), L.len); a.position.set(-20, L.y, L.z); a.traverse(o => { o.castShadow = false; }); inst.root.add(a);
+    if (surf.mirror && i === 0) { const r = a.clone(); r.name = 'mirror'; r.scale.y = -1; for (const c of [...r.children]) if (c.material !== inst.M.shop && !inst.M.windows?.includes(c.material)) r.remove(c); // dull parts never read in a reflection; signs and neon read too well (upside-down words beside the robot)
       r.position.set(0, 0, 0); a.add(r); } // wet-street reflection: the same merged geometry, upside down under a see-through road
     inMirror(a, i < 2 ? 1 : 2); inst.layers.push({ a, par: L.speedFactor, len: L.len, def: L }); yield;
   }
   // Props: two bands that scroll with the ground and repeat with it, `still` and ground cover (which Low leaves out). Static parts are merged into one mesh
   // per material and band; named parts stay per prop for the update hooks. Spacing, depth and scale come from the world's own seed. Every prop that
   // stands on the ground gets a soft dark patch beneath it: one more mesh for the whole band.
-  const bands = { still: new THREE.Group(), cover: new THREE.Group() }, taken = [], trees = []; inst.M.shade = ctx.basic({ map: shared.textures.shade, color: 0x000000, transparent: true, opacity: 0.9, depthWrite: false }); inst.M.shade.userData.order = -3; // userData.order = draw order: ground −5, lane −4, then what lies on them
+  const bands = { still: new THREE.Group(), cover: new THREE.Group() }, taken = [], trees = []; inst.M.shade = ctx.basic({ map: shared.textures.shade, color: 0x000000, transparent: true, opacity: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6 }); inst.M.shade.userData.order = -3; // userData.order = draw order: ground −5, lane −4, then what lies on them
   for (const P of def.props) {
     const gaps = []; for (let t = 0; t < PERIOD - P.every[0] / 2;) { const g = P.every[0] + R() * (P.every[1] - P.every[0]); gaps.push(g); t += g; } const fit = PERIOD / gaps.reduce((a, b) => a + b); let run = R() * PERIOD; // stretched to fill the period exactly, from a start of its own
     for (let i = 0; i < gaps.length; i++) {
@@ -99,7 +102,7 @@ function* build(def, shared, size) {
       if (P.scale) g.scale.setScalar(P.scale[0] + R() * (P.scale[1] - P.scale[0])); let z = 0, room = -1;
       for (let k = 0; k < (P.cover ? 1 : 6); k++) { const t = P.z[0] + R() * (P.z[1] - P.z[0]), d = Math.min(9, ...taken.map(p => Math.hypot(p[0] - x, p[1] - t))); if (d > room) { room = d; z = t; } } // big things keep their distance
       const at = (a, b) => reliefAt(surf, x + BAND_X + a, z + b), y = at(0, 0); g.position.set(x, y, z); // on the ground, however it rises or falls
-      if (P.gaps) trees.push([x, z]); if (!P.cover) { taken.push([x, z]); const s = P.shade !== 0 && groundShade(inst.M.shade, g, y + (P.shade ?? 0), at(0.5, 0) - at(-0.5, 0), at(0, 0.5) - at(0, -0.5)); if (s) bands.still.add(s); }
+      if (P.gaps) trees.push([x, z]); if (!P.cover) { taken.push([x, z]); const s = P.shade !== 0 && groundShade(inst.M.shade, g, (X, Z) => reliefAt(surf, X + BAND_X, Z) + (P.shade ?? 0), surf.swell ? 5 : 1); if (s) bands.still.add(s); }
       if (P.update) g.userData.live = def.props.indexOf(P); bands[P.cover ? 'cover' : 'still'].add(g); if (i % 6 === 5) yield;
     }
     yield;

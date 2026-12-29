@@ -34,7 +34,8 @@ function wall(W, w, y0, h, cols, rows, o, deep, each) {
     const b0 = y0 + (r + HOLE[2]) * ch, b1 = y0 + (r + HOLE[3]) * ch; on(c ? (c - 1 + HOLE[1]) * cw : 0, c < cols ? (c + HOLE[0]) * cw : w, b0, b1); if (c === cols) continue;
     const a0 = (c + HOLE[0]) * cw, a1 = (c + HOLE[1]) * cw, p = (a, y, d) => F.at(a, y, d), e = 0.09 * cw, L = F.U.clone().negate(); F.face(B, a0, a1, b0, b1, -deep, [u(a0), v(b0), u(a1), v(b1)]); // the glass; then the four sides of the opening, painted like the wall next to it
     B.quad([p(a0, b0, 0), p(a0, b0, -deep), p(a0, b1, -deep), p(a0, b1, 0)], F.U, [u(a0 - e), v(b0), u(a0), v(b1)]); B.quad([p(a1, b0, -deep), p(a1, b0, 0), p(a1, b1, 0), p(a1, b1, -deep)], L, [u(a1), v(b0), u(a1 + e), v(b1)]);
-    B.quad([p(a0, b0, 0), p(a1, b0, 0), p(a1, b0, -deep), p(a0, b0, -deep)], UP, [u(a0), v(b0 - e), u(a1), v(b0)]); B.quad([p(a0, b1, -deep), p(a1, b1, -deep), p(a1, b1, 0), p(a0, b1, 0)], V(0, -1, 0), [u(a0), v(b1), u(a1), v(b1 + e)]); each?.(a0, a1, b0, b1, c, r);
+    // The bottom of an opening is only seen from above, so not upstairs.
+    if (b0 < 6) B.quad([p(a0, b0, 0), p(a1, b0, 0), p(a1, b0, -deep), p(a0, b0, -deep)], UP, [u(a0), v(b0 - e), u(a1), v(b0)]); B.quad([p(a0, b1, -deep), p(a1, b1, -deep), p(a1, b1, 0), p(a0, b1, 0)], V(0, -1, 0), [u(a0), v(b1), u(a1), v(b1 + e)]); each?.(a0, a1, b0, b1, c, r);
   }
 }
 const plain = (W, w, y0, h, cols, rows, o) => W.F.face(W.wall, 0, w, y0, y0 + h, 0, [o, o, cols / 8 + o, rows / 8 + o]);
@@ -68,7 +69,7 @@ function shopBay(F, W, a0, a1, top, kind, k, R) {
 function roofPlant(ctx, M, g, F, W, w, y, i, R) {
   const { prim: P } = ctx, a = w * (0.25 + 0.4 * R());
   if (i % 3 === 0) { const x = a - w / 2, r = 1.25; g.add(P.cyl(r, r * 1.04, 2.3, M.concrete, x, y + 3.35, -0.8, 14), P.cone(r * 1.12, 0.85, M.concrete, x, y + 4.9, -0.8, 14)); for (const k of [2.65, 3.4, 4.15]) g.add(P.cyl(r * 1.05, r * 1.05, 0.08, M.frame, x, y + k, -0.8, 14)); for (const s of [-0.8, 0.8]) { F.box(W.frame, a + s - 0.08, a + s + 0.08, y, y + 2.2, -5.1, -4.94); F.box(W.frame, a + s - 0.08, a + s + 0.08, y, y + 2.2, -6.4, -6.2); } F.bar(W.frame, a - 0.8, y + 0.3, a + 0.8, y + 2.1, -5.06, -5, 0.09); F.bar(W.frame, a - 0.8, y + 2.1, a + 0.8, y + 0.3, -5.06, -5, 0.09); }
-  else { F.box(W.concrete, a - 1.2, a + 1.2, y, y + 1.7, -5, -2.4); for (let k = 0; k < 5; k++) F.box(W.frame, a - 1, a + 1, y + 0.9 + k * 0.15, y + 0.96 + k * 0.15, -2.4, -2.33); F.box(W.concrete, a + 1.8, a + 2.7, y, y + 2.4, -4.5, -3); g.add(P.cyl(0.18, 0.18, 1.9, M.concrete, a - w / 2 - 2, y + 0.9, 1, 8), P.cyl(0.3, 0.3, 0.2, M.concrete, a - w / 2 - 2, y + 1.9, 1, 8)); }
+  else { F.box(W.concrete, a - 1.2, a + 1.2, y, y + 1.7, -5, -2.4); for (let k = 0; k < 5; k++) F.face(W.frame, a - 1, a + 1, y + 0.9 + k * 0.15, y + 0.96 + k * 0.15, -2.36); F.box(W.concrete, a + 1.8, a + 2.7, y, y + 2.4, -4.5, -3); g.add(P.cyl(0.18, 0.18, 1.9, M.concrete, a - w / 2 - 2, y + 0.9, 1, 8), P.cyl(0.3, 0.3, 0.2, M.concrete, a - w / 2 - 2, y + 1.9, 1, 8)); }
   if (i % 2) { const x = w * 0.75 - w / 2; g.add(P.cyl(0.05, 0.09, 5, M.concrete, x, y + 2.7, 0, 5)); for (const k of [3.2, 4, 4.6]) g.add(P.box(1.5 - k * 0.2, 0.05, 0.05, M.concrete, x, y + k, 0)); }
 }
 // near: 0 = the row across the street: everything. 1 = the row behind it: windows, ledges, roofs. Origin on the ground, in the middle; the front looks to +z.
@@ -76,9 +77,9 @@ export function house(ctx, M, w, h, d, i, near = 0) {
   const g = new THREE.Group(), R = ctx.rnd(i * 53 + near * 17 + 9), base = near ? 0 : 3.6, cols = Math.max(2, Math.round(w / 2.4)), rows = Math.max(1, Math.round((h - base) / 3.2)), ch = (h - base) / rows, o = (i * 3 % 8) / 8, style = i % 4;
   const W = Object.fromEntries(['wall', 'shop', 'frame', 'concrete', 'awning'].map(k => [k, new Faces()])), F = W.F = new Frame(V(-w / 2, 0, d / 2), V(1, 0, 0)), S = W.concrete, B = W.frame, ladder = !near && style === 0 && cols >= 4, from = Math.floor((cols - 2) / 2), deep = near ? 0.4 : 0.34;
   wall(W, w, base, h - base, cols, rows, o, deep, near ? null : (a0, a1, b0, b1, c, r) => {
-    const m = (a0 + a1) / 2, y = b0 + (b1 - b0) * 0.52, out = ladder && c >= from && c < from + 2; F.box(B, m - 0.035, m + 0.035, b0, b1, -deep, -deep + 0.1); F.box(B, a0, a1, y - 0.04, y + 0.04, -deep, -deep + 0.12); // sash bars
+    const m = (a0 + a1) / 2, y = b0 + (b1 - b0) * 0.52, out = ladder && c >= from && c < from + 2; F.face(B, m - 0.035, m + 0.035, b0, b1, -deep + 0.05); F.face(B, a0, a1, y - 0.04, y + 0.04, -deep + 0.06); // sash bars: thinner than a pixel from the side, so only their fronts
     F.box(S, a0 - 0.12, a1 + 0.12, b0 - 0.16, b0, -0.05, 0.16, b0 < 5); if (style !== 1) F.box(S, a0 - 0.1, a1 + 0.1, b1, b1 + (style === 2 ? 0.14 : 0.28), 0, 0.1); // sill and lintel
-    if (!out && R() < 0.14) { F.box(S, m - 0.62, m - 0.02, b0, b0 + 0.46, -0.1, 0.42); for (let k = 0; k < 4; k++) F.box(B, m - 0.57, m - 0.07, b0 + 0.07 + k * 0.1, b0 + 0.11 + k * 0.1, 0.42, 0.44); } // an air conditioner
+    if (!out && R() < 0.14) { F.box(S, m - 0.62, m - 0.02, b0, b0 + 0.46, -0.1, 0.42); for (let k = 0; k < 4; k++) F.face(B, m - 0.57, m - 0.07, b0 + 0.07 + k * 0.1, b0 + 0.11 + k * 0.1, 0.43); } // an air conditioner
     else if (style === 2 && c % 2 === 1 && r % 2 === 0) { F.box(S, a0 - 0.35, a1 + 0.35, b0 - 0.3, b0 - 0.14, 0, 1); F.box(B, a0 - 0.35, a1 + 0.35, b0 + 0.72, b0 + 0.78, 0.92, 0.98); for (const a of [a0 - 0.35, a1 + 0.29]) F.box(B, a, a + 0.06, b0 + 0.72, b0 + 0.78, 0, 0.95); for (let k = 0, n = 9; k <= n; k++) { const a = a0 - 0.33 + (a1 - a0 + 0.62) * k / n; F.box(B, a, a + 0.035, b0 - 0.14, b0 + 0.74, 0.93, 0.965); } } // a balcony
   });
   // the side that looks down the street, toward the camera; the other one is only seen while the title camera circles

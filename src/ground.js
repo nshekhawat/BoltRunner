@@ -39,8 +39,8 @@ export function noiseWH(W, H, opts) { const q = computeNoise(256, opts), out = n
 
 // Bilinear, repeating, texel centres at half steps: what the GPU does with LinearFilter + RepeatWrapping. a = interleaved data, n = channels, c = channel.
 export function sample(a, w, h, u, v, n, c) {
-  const x = mod(u, 1) * w - 0.5, y = mod(v, 1) * h - 0.5, x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, X = mod(x0, w), Y = mod(y0, h), X1 = (X + 1) % w, Y1 = (Y + 1) % h;
-  return mix(mix(a[(Y * w + X) * n + c], a[(Y * w + X1) * n + c], fx), mix(a[(Y1 * w + X) * n + c], a[(Y1 * w + X1) * n + c], fx), fy);
+  const x = (u - Math.floor(u)) * w - 0.5, y = (v - Math.floor(v)) * h - 0.5, x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, X = x0 < 0 ? w - 1 : x0, Y = (y0 < 0 ? h - 1 : y0) * w, X1 = X + 1 === w ? 0 : X + 1, Y1 = Y + w === w * h ? 0 : Y + w; // no % here: this runs a million times per world
+  return mix(mix(a[(Y + X) * n + c], a[(Y + X1) * n + c], fx), mix(a[(Y1 + X) * n + c], a[(Y1 + X1) * n + c], fx), fy);
 }
 function blur(h, w, hh, rx, ry) { // separable box blur with wrap-around: the local average height, for cavities
   const t = new Float32Array(h.length), o = new Float32Array(h.length);
@@ -54,7 +54,7 @@ function derive(o, w, h, sx, sy, bump) {
   const color = new Uint8Array(n * 4), normal = new Uint8Array(n * 4), pack = new Uint8Array(n * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x, H = o.H, v = H[i], cut = Math.max(0, near[i] - v) * 2.4 + Math.max(0, wide[i] - v) * 1.5, ao = clamp(1 - cut, 0.3, 1), tint = clamp(1 - cut * 0.45 + Math.max(0, v - near[i]) * 0.9, 0.55, 1.25);
-    const dx = (H[y * w + (x + 1) % w] - H[y * w + (x + w - 1) % w]) * 0.5 * kx * bump, dy = (H[((y + 1) % h) * w + x] - H[((y + h - 1) % h) * w + x]) * 0.5 * ky * bump, l = Math.hypot(dx, dy, 1);
+    const dx = (H[y * w + (x + 1) % w] - H[y * w + (x + w - 1) % w]) * 0.5 * kx * bump, dy = (H[((y + 1) % h) * w + x] - H[((y + h - 1) % h) * w + x]) * 0.5 * ky * bump, l = Math.sqrt(dx * dx + dy * dy + 1);
     for (let k = 0; k < 3; k++) color[i * 4 + k] = clamp(o.C[i * 3 + k] * tint, 0, 255); color[i * 4 + 3] = o.A ? o.A[i] * 255 : 255;
     normal[i * 4] = (-dx / l * 0.5 + 0.5) * 255; normal[i * 4 + 1] = (-dy / l * 0.5 + 0.5) * 255; normal[i * 4 + 2] = (1 / l * 0.5 + 0.5) * 255; normal[i * 4 + 3] = 255;
     pack[i * 4] = ao * 255; pack[i * 4 + 1] = o.Q[i] * 255; pack[i * 4 + 2] = clamp(v) * 255; pack[i * 4 + 3] = 255;

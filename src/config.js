@@ -49,6 +49,7 @@ export const CONFIG = {
   PICKUP_BEAM_LEAD: 2,   // s before arrival that the vertical light beam telegraphs a pickup.
   POWER_EVERY: 22,       // Roughly one power-up per this many obstacles (never two at once).
   POWER_TIME: { shield: 8, slowmo: 5, rocket: 6 }, // s each power-up lasts.
+  SLOW_PACE: 0.6, // speed of time during Slow-Mo and the first health beam.
 
   // ---- Camera --------------------------------------------------------------
   CAMERA_POS: [-3.5, 3.8, 9.5],   // u, chase offset from the robot (behind, above, to the side).

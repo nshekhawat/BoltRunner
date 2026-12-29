@@ -183,7 +183,7 @@ A constant recognition layer plus a decorative shell:
   the pickup and the pickup itself, and reports the median per-pixel WCAG contrast ratio. All
   64 combinations are at or above 4.5:1 on High and on Medium.
 - First-seen tutorial beat: the first light beam of a session slows the world to 60 % for a moment
-  (1.7 s) with a big "HEALTH" label. Any press skips it. A power-up's beam sets it off as well.
+  (1.7 s) with a big "HEALTH" label. Any press skips it. A power-up's beam does not set it off.
 
 ## Settings
 
@@ -335,7 +335,7 @@ load time and the game refuses to start if any fails.
 ```sh
 node --test test/*.test.js      # 55 tests: physics + fixed tick, spacing maths, chunks, schema, game modes, ground maps, quality controller, noise cache, 4 worlds × 3 difficulties × 10,000 sequences
 node check.mjs         # headless Chrome smoke test (console errors, 404s, screenshots)
-node perf/verify.mjs smoke contrast readability memory   # every world: clean consoles, pickup contrast (High and Medium), obstacle readability, memory across ten world switches
+node perf/verify.mjs smoke runs contrast readability memory   # every world: clean consoles, pickup contrast (High and Medium), obstacle readability, memory across ten world switches
 ```
 
 The browser checks need Node 22 or newer, `python3` and Google Chrome in `/Applications` (on another system, change the path
@@ -352,7 +352,7 @@ is started). Every run gets a free HTTP port and its own DevTools port (from Chr
 `DevToolsActivePort` file), so runs can overlap and a stray Chrome can never be picked up by
 mistake. WebGL's own errors are printed too: a broken framebuffer draws black and throws nothing.
 
-`perf/verify.mjs` takes any of `smoke`, `contrast`, `readability`, `memory`, `turn` (tier changes and a window that changes
+`perf/verify.mjs` takes any of `smoke`, `runs` (what one run may not leave behind for the next), `contrast`, `readability`, `memory`, `turn` (tier changes and a window that changes
 its shape), `lost` (the browser takes the GPU away and gives it back) and `shots=before|after`.
 `readability` puts every obstacle on the lane in every world and mood, draws the frame with and without
 it, and averages the difference in luminance over its silhouette. Each must keep at least 90 % of what

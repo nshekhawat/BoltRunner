@@ -54,6 +54,7 @@ const firstWorld = params.get('biome') in BIOMES ? params.get('biome') : 'desert
 const firstSize = groundSize(TIERS.includes(params.get('q')) ? params.get('q') : TIERS.includes(store.settings?.quality) ? store.settings.quality : guessTier()), firstMaps = prefetchNoise([...(store.noise[firstWorld] ?? []), groundKey(firstWorld, firstSize)]);
 const shared = makeSharedMaterials(); shared.groundSize = firstSize;
 const world = new World(renderer, scene, shared, camera, WEBGPU), river = WEBGPU ? null : new River(renderer, scene, camera); // the river needs the injected shaders
+if (WEBGPU) world.setShadows('medium'); // one size for every tier: its materials hold on to the first shadow map, and a new size destroys that one
 const game = new Game(scene, shared); game.crew.enabled = !WEBGPU; // echoes use a ShaderMaterial
 await progress(35, 'Painting the world…');
 let biome = null, bgOnce = false;
@@ -163,7 +164,7 @@ async function linkTier(q) {
 function applyTier(q) {
   if (q !== quality) journey.forget(journeyHooks); wear(q); hud.quality(q, autoQuality);
   bloom.enabled = game.obstacles.asDrawnMat.visible = q === 'high'; emissiveBoost(q !== 'high');
-  river?.setTier(q); world.setShadows(q); if (q !== 'high') post.free(); if (!WEBGPU && world.sun.shadow.map) { world.sun.shadow.map.dispose(); world.sun.shadow.map = null; }
+  river?.setTier(q); if (q !== 'high') post.free(); if (!WEBGPU) { world.setShadows(q); if (world.sun.shadow.map) { world.sun.shadow.map.dispose(); world.sun.shadow.map = null; } }
   scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
   fx.budget = spray.budget = q === 'low' ? 0.4 : 1; lightAir();
   basePixelRatio = ratioFor(q); applyScale(qc.scale);

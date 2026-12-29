@@ -30,7 +30,7 @@ export class Bench {
     { const shared = Math.random; Math.random = mulberry32(this.seed); g.startRun(); Math.random = shared; } // the run keeps the generator it finds here: three.js also draws from Math.random (UUIDs) whenever Journey builds a world mid-run
     this.state = 'countdown'; this.t = 0; this.env.journey.frameMax = 0; this.env.journey.log = [];
   }
-  // Called once per simulation tick (or frame before M3). Scripted input: full jump when the nearest dangerous obstacle is half an airtime away.
+  // Called once per simulation tick. Scripted input: full jump when the nearest dangerous obstacle is half an airtime away.
   tick(dt) {
     const g = this.env.game, p = g.player; if (this.state === 'done') return;
     if (this.state === 'countdown' && g.state === 'PLAYING') { this.state = 'run'; this.t = 0; this.n = 0; this.course.length = 0; this.env.perf.startRecording(); if (window.gc) gc(); this.heap0 = performance.memory?.usedJSHeapSize ?? 0; this.mem0 = { ...this.env.renderer.info.memory }; }

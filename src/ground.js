@@ -95,7 +95,7 @@ export const fordGap = (surf, x) => { const F = surf.water?.fords; return F ? Ma
 
 // ---- Wetness: one formula, written once for the shader and once for the CPU, from the same constants --------------------------------------------
 // Slow noise (40 u and 200 u waves of the shared noise texture's green channel) says how high the water stands; whatever lies lower is under it.
-// levels = [level on dry stretches, level on wet stretches], in units of the height map. Below 0 nothing is ever wet.
+// levels = [level on dry stretches, level on wet stretches, how wide the border between wet and dry is (default WET.film)], in units of the height map. Below 0 nothing is ever wet.
 export const slowNoise = () => ({ size: 256, r: computeNoise(256, { scale: 4, octaves: 6, seed: 101 }), g: computeNoise(256, { scale: 4, octaves: 5, seed: 211 }) }); // the shared noise texture's two channels
 // surface.water.fords = [x, x, half length]: twice per 200 u a shallow stream runs across the lane into the river. There the water stands higher than almost anything on the ground.
 export const WET = { region: [0.46, 0.6], film: 0.07, wander: 0.07, laneZ: 0.25, turn: [1.25, 0.43], ford: 0.95 }; // turn: how often the lane's second cut repeats per tile, and its shift (a world's lane.turn overrides it)
@@ -104,12 +104,12 @@ export const WET_GLSL = `
 float groundRegion(vec4 slow, vec4 mid) { return smoothstep(${f(WET.region[0])}, ${f(WET.region[1])}, mid.g * 0.6 + slow.g * 0.4); }
 float groundFord(float x, vec4 mid, vec3 fords) { return fords.z > 0.0 ? 1.0 - smoothstep(0.72, 1.0, (min(abs(mod(x - fords.x + 100.0, 200.0) - 100.0), abs(mod(x - fords.y + 100.0, 200.0) - 100.0)) + (mid.r - 0.5) * 5.0) / fords.z) : 0.0; } // 1 inside a ford. Its banks follow the slow noise
 float groundLevel(float region, float ford, vec2 levels) { return mix(mix(levels.x, levels.y, region), ${f(WET.ford)}, ford); }
-float groundWet(float level, float height) { return smoothstep(0.0, ${f(WET.film)}, level - height); }
+float groundWet(float over, float film, float pixel) { float e = max(film, pixel); return smoothstep(0.5 * (film - e), 0.5 * (film + e), over); } // over: how far the water stands above this spot. pixel: how much of that one pixel covers. Far away it is more than the whole border, which then widens, or wet ruts would end in saw teeth
 float groundCut(vec4 mid) { return smoothstep(0.44, 0.56, mid.r); }                                  // which of two cuts of the tile lies on top: hides the repeat
 vec2 groundLay(vec2 u) { return vec2(0.8 * u.x - 0.6 * u.y, 0.6 * u.x + 0.8 * u.y); }                 // the first cut lies turned by 36.87 degrees (a 3-4-5 triangle): along the track the 10 u tile then repeats only every 50 u, and still exactly after 200 u
 vec2 groundTurn(vec2 u) { return vec2(0.8 * u.x + 0.6 * u.y, 0.8 * u.y - 0.6 * u.x) + vec2(0.37, 0.71); } // the second cut: turned the other way and shifted
 float laneShift(vec4 slow, vec4 mid) { return (mid.g * 0.6 + slow.r * 0.4 - 0.5) * ${f(WET.wander)} * 2.0; } // the track wanders a little instead of running dead straight
-vec2 laneTurn(vec2 u, vec2 turn) { return vec2(u.x * turn.x + turn.y, 1.0 - u.y); }                  // the lane's second cut: mirrored, so the ruts stay in place, and a little shorter, so the two never repeat together
+vec2 laneTurn(vec2 u, vec2 turn) { return vec2(u.x * turn.x + turn.y, 1.0 - u.y); }                  // the lane's second cut: mirrored, so the ruts stay in place, and a little shorter (8 u against 10 u), so the two repeat together only every 40 u
 `;
 // 0 = dry … 1 = under water at (x, z). x includes the scroll; z as in the world. noise = slowNoise(): row 0 lies at v = 1, because three flips canvas textures.
 export function makeWetAt(def, maps, noise) {
@@ -117,7 +117,7 @@ export function makeWetAt(def, maps, noise) {
   return (x, z) => {
     const u = x / TILE, v = 3 - z / TILE; at(slow, u * 0.05, v * 0.05); at(mid, u * 0.25 + 0.13, v * 0.25 + 0.13);
     const ford = F ? 1 - step(0.72, 1, (Math.min(Math.abs(mod(x - F[0] + 100, 200) - 100), Math.abs(mod(x - F[1] + 100, 200) - 100)) + (mid[0] - 0.5) * 5) / F[2]) : 0;
-    const region = step(WET.region[0], WET.region[1], mid[1] * 0.6 + slow[1] * 0.4), cut = step(0.44, 0.56, mid[0]), wet = (h, lv) => step(0, WET.film, mix(mix(lv[0], lv[1], region), WET.ford, ford) - h);
+    const region = step(WET.region[0], WET.region[1], mid[1] * 0.6 + slow[1] * 0.4), cut = step(0.44, 0.56, mid[0]), wet = (h, lv) => step(0, lv[2] ?? WET.film, mix(mix(lv[0], lv[1], region), WET.ford, ford) - h);
     let out = wet(mix(sample(G.pack, G.w, G.h, 0.8 * u - 0.6 * v, 0.6 * u + 0.8 * v, 4, 2), sample(G.pack, G.w, G.h, 0.8 * u + 0.6 * v + 0.37, 0.8 * v - 0.6 * u + 0.71, 4, 2), cut) / 255, def.ground.levels);
     const t = 0.5 + (WET.laneZ - z) / w; if (t > 0 && t < 1) {
       const s = t + (mid[1] * 0.6 + slow[0] * 0.4 - 0.5) * WET.wander * 2, two = (a, c) => mix(sample(a, L.w, L.h, u, s, 4, c), sample(a, L.w, L.h, u * turn + shift, 1 - s, 4, c), cut) / 255;

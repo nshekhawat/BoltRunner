@@ -7,7 +7,7 @@ import { ECHO, LOOP } from './echo.js';
 import { CONFIG as C } from './config.js';
 
 export const ECHO_COLORS = [0x40e8ff, 0xff7ad0, 0xffd23f];
-const MARKS = 96, MARK_Z = 1.0, MARK_ROW = 0.3;
+const MARKS = 96, MARK_Z = 1.0, MARK_ROW = 0.3, APART = 1.15; // u from one echo to the next
 const VERT = `varying vec3 vN, vV, vC; varying float vY;
 void main(){ mat4 m = modelMatrix * instanceMatrix; vec4 w = m * vec4(position, 1.0); vN = normalize(mat3(m) * normal); vV = normalize(cameraPosition - w.xyz); vC = instanceColor; vY = w.y; gl_Position = projectionMatrix * viewMatrix * w; }`;
 const FRAG = `uniform float fade, time; varying vec3 vN, vV, vC; varying float vY;
@@ -20,7 +20,7 @@ export class EchoCrew {
   constructor(scene, shared) {
     this.root = new THREE.Group(); this.root.visible = false; scene.add(this.root); this.meshes = []; this.enabled = true;
     this.mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: { fade: { value: 0 }, time: { value: 0 } }, transparent: true });
-    this.robots = [0, 1, 2].map(k => { const r = Robot.ghost(shared, false); r.group.position.set(0, 0, -1.5 - k * 1.15); return r; }); // never in the scene: they only pose the joints
+    this.robots = [0, 1, 2].map(k => { const r = Robot.ghost(shared, false); r.group.position.set(0, 0, -1.5 - k * APART); return r; }); // never in the scene: they only pose the joints
     this.states = this.robots.map(() => ({ mode: 'run', y: 0, vy: 0, speed: 0, hitFlash: 0, airtime: 0, grounded: true }));
     const g = new THREE.PlaneGeometry(1, 0.22); g.rotateX(-Math.PI / 2);
     this.marks = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.9, depthWrite: false }), MARKS); this.marks.frustumCulled = false; this.marks.count = 0; this.root.add(this.marks);
@@ -41,6 +41,7 @@ export class EchoCrew {
     this.list = this.robots.map(r => this.joints(r));
   }
   hide() { this.root.visible = false; }
+  get reach() { const n = this.root.visible ? this.meshes[0].count : 0; return n && C.KEEP_SHARP.echo + (n - 1) * APART; } // how far behind the track the last one's arms get: the last pass keeps them crisp
   render(dt, alpha, run, speed) {
     this.root.visible = this.enabled; if (!this.enabled) return; const E = run.echoes, n = E.length, U = this.mat.uniforms; U.time.value += dt; if (this.lap !== run.loop) { this.lap = run.loop; if (n < ECHO.ECHOES || run.loop <= ECHO.ECHOES) U.fade.value = Math.min(U.fade.value, 0.25); } U.fade.value = Math.min(1, U.fade.value + dt * 1.5);
     for (let k = 0; k < n; k++) {

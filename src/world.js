@@ -7,7 +7,7 @@ import { HC, ATM } from './textures.js';
 import { PERIOD, BAND_X, fordGap } from './ground.js';
 import { AIR } from './light.js';
 
-const COLOR_KEYS = ['top', 'horizon', 'fog', 'sun', 'hemiSky', 'hemiGround', 'cloud'], NUM_KEYS = [...Object.keys(PHASE).filter(k => !COLOR_KEYS.includes(k)), 'aurora', 'cover', 'lamps', 'sunAz', 'key']; // aurora, cover (cloud amount) and lamps (light cones, 0 by day to 1 at night) are optional in presets (default 0). key: how high the key light stands
+const COLOR_KEYS = ['top', 'horizon', 'fog', 'sun', 'hemiSky', 'hemiGround', 'cloud'], NUM_KEYS = [...Object.keys(PHASE).filter(k => !COLOR_KEYS.includes(k)), 'aurora', 'cover', 'lamps', 'fill', 'sunAz', 'key']; // aurora, cover (cloud amount) and lamps (light cones, 0 by day to 1 at night), fill (moonlight on obstacles only) are optional in presets (default 0). key: how high the key light stands
 const toState = (p, az) => { const s = {}; for (const k of COLOR_KEYS) s[k] = new THREE.Color(p[k]); for (const k of NUM_KEYS) s[k] = p[k] ?? 0; s.sunAz = p.sunAz ?? az ?? -0.8; s.key = p.key ?? (p.elev < 0 ? 0.75 : Math.max(C.SHADOW_MIN_ELEV, p.elev)); return s; }; // also clones a state. az: the world's own sun azimuth, for presets that do not set one. After sunset the key light is a high moon; key blends like the rest, so it climbs there instead of jumping
 const preset = (def, i) => toState(def.dayNight[i], def.lighting.sunAz);
 
@@ -90,7 +90,7 @@ export class World {
     else { this.from = toState(this.cur); this.to = target; this.blend = 0; }
   }
   // Image-based light baked from this world's own sky (no sun disc: the directional light already supplies it) over its own ground colour.
-  // def.envGlow adds coloured panels (neon) so metal and wet surfaces pick them up. Small cube, a few ms, only on a world change.
+  // def.envGlow adds coloured panels (neon) so metal and wet surfaces pick them up. Small cube, a few ms: on a change of world or mood, on an Echo lap and after a lost GPU.
   // Journey calls it ahead of time, on idle, and hands the result to setBiome so the swap frame only assigns a texture.
   bakeEnvironment(pmrem, def, phase = this.phaseIndex(def)) {
     if (this.flatSky || !pmrem) return null; const s = preset(def, phase);
@@ -118,7 +118,7 @@ export class World {
   }
   warm() { if (this.envRT) this.laySky(null, 0, 0); } // its program must exist before a run begins
   fillSky(u, s) { u.top.value.copy(s.top); u.horizon.value.copy(s.horizon); u.sunColor.value.copy(s.sun); u.stars.value = s.stars; u.aurora.value = s.aurora; u.cover.value = s.cover; u.cloudColor.value.copy(s.cloud); u.fogTint.value.copy(s.fog); u.fogSun.value.copy(s.fog).lerp(s.sun, 0.7 * THREE.MathUtils.smoothstep(s.elev, -0.05, 0.05)); sunVector(u.sunDir.value, s.elev, s.sunAz); }
-  phaseIndex(def = this.biome.def) { return (((this.cycle ?? 0) + this.phaseOffset + (this.startPhaseOverride ?? def.startPhase)) % 4 + 4) % 4; } // Journey pins the start phase so time of day flows across seams
+  phaseIndex(def = this.biome.def) { return (((this.cycle ?? 0) + this.phaseOffset + (this.startPhaseOverride ?? def.startPhase)) % 4 + 4) % 4; } // startPhaseOverride: the mood from the settings or a Daily Run
   jumpToPhase(i) { this.phase = i; this.cur = preset(this.biome.def, i); this.from = toState(this.cur); this.to = toState(this.cur); this.blend = 1; this.applyState(); } // debug: no blend
   get phaseName() { return ['dawn', 'noon', 'dusk', 'night'][this.phase]; }
 
@@ -135,7 +135,7 @@ export class World {
     this.scene.fog.color.copy(s.fog); if (this.flatSky) { this.sky.visible = false; (this.scene.background ??= new THREE.Color()).copy(s.horizon); } else this.scene.background = null;
     this.sun.color.copy(s.sun); this.sun.intensity = s.sunI; this.hemi.color.copy(s.hemiSky); this.hemi.groundColor.copy(s.hemiGround); this.hemi.intensity = s.hemiI;
     this.scene.environmentIntensity = s.env; this.eyeLight.intensity = s.eyeLight;
-    AIR.lamps.value = this.air ? s.lamps : 0; AIR.shafts.value = this.air * s.shafts; AIR.sun.value.setScalar(0.4 * s.sun.r + 0.4 * s.sun.g + 0.2 * s.sun.b).lerp(s.sun, 1 - C.LIGHT_PALE); if (this.biome.beams) this.biome.beams.visible = AIR.lamps.value > 0.01; if (this.biome.shafts) this.biome.shafts.visible = AIR.shafts.value > 0.01;
+    ATM.fill.value.copy(s.sun).multiplyScalar(s.fill); AIR.lamps.value = this.air ? s.lamps : 0; AIR.shafts.value = this.air * s.shafts; AIR.sun.value.setScalar(0.4 * s.sun.r + 0.4 * s.sun.g + 0.2 * s.sun.b).lerp(s.sun, 1 - C.LIGHT_PALE); if (this.biome.beams) this.biome.beams.visible = AIR.lamps.value > 0.01; if (this.biome.shafts) this.biome.shafts.visible = AIR.shafts.value > 0.01;
     this.trailBright = s.trail; (this.dustTint ??= new THREE.Color()).copy(s.hemiSky).multiplyScalar(0.55 * s.env + 0.3 * s.hemiI + 0.12).add(_c.copy(s.sun).multiplyScalar(0.16 * s.sunI)); // unlit spray gets about the light that the ground gets: half from the sun, the rest from the sky
     for (const m of this.biome.dusty) m.color.copy(m.userData.dusty).multiply(this.dustTint);
   }
@@ -155,7 +155,7 @@ export class World {
   wetNear(x, z) { return (this.wetAt(x, z) + this.wetAt(x + 0.22, z + 0.25) + this.wetAt(x - 0.22, z + 0.25) + this.wetAt(x + 0.22, z - 0.25) + this.wetAt(x - 0.22, z - 0.25)) / 5; } // under a whole foot: beside a wet rut it is partly wet
   inFord(x) { return !!this.biome && fordGap(this.biome.def.ground.surface, x + ATM.scroll.value) < 0; }
 
-  // score drives the day cycle; speed drives scrolling.
+  // speed drives scrolling. The time of day does not follow the score.
   update(dt, speed, score) {
     this.time += dt; this.speed = speed; const B = this.biome; if (!B) return;
     this.cycle = 0; // lighting stays at the world's start phase (Journey blends to the next world's when it swaps)

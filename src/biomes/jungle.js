@@ -1,4 +1,4 @@
-// Overgrown temple ruins: mossy flagstones, stone idols, god-rays through the canopy, fireflies, drifting leaves, a distant waterfall.
+// Overgrown temple ruins: a dirt track with moss and leaf litter, a river beside it, stone idols, god-rays through the canopy, fireflies, drifting leaves, a distant waterfall.
 import { computeNoise } from '../noise.js';
 import { TILE, scatter, dome, warp, rgb, rutAt, shoulderAt, treadAt, step, mix, clamp, noiseWH } from '../ground.js';
 const LEAF = [[164, 116, 66], [138, 104, 66], [182, 146, 84], [116, 88, 62], [150, 96, 58]]; // fallen leaves on the forest floor
@@ -22,8 +22,8 @@ export default {
   dayNight: [ // misty dawn, bright noon with god-rays, golden dusk, blue-green night full of fireflies
     { ...PH, top: 0x6a90a8, horizon: 0xd0e0c0, fog: 0xa8c0a8, sun: 0xffe0c0, sunI: 2.4, hemiSky: 0xa0c0b0, hemiGround: 0x304030, env: 1.08, elev: 0.18, stars: 0, shafts: 0.6, eyeLight: 2, trail: 1.0 },
     { ...PH, top: 0x3f8fb8, horizon: 0xcfe0c0, fog: 0xa9c0a0, sun: 0xffedc0, sunI: 5.2, hemiSky: 0x90d090, hemiGround: 0x203820, hemiI: 0.55, env: 0.8, elev: 0.75, stars: 0, shafts: 0.22, eyeLight: 0, trail: 0.8 },
-    { ...PH, top: 0x4090d4, horizon: 0xff8830, fog: 0xc08c68, sun: 0xffa84c, sunI: 8.6, hemiSky: 0x88a4d0, hemiGround: 0x40341c, hemiI: 0.3, env: 0.71, elev: 0.2, sunAz: 0.5, stars: 0, shafts: 0.8, lamps: 0.35, eyeLight: 2, trail: 1.1, cloud: 0xffa098 },
-    { ...PH, top: 0x040c12, horizon: 0x10302a, fog: 0x0c1c18, sun: 0x8fb8c0, sunI: 0.4, hemiSky: 0x204838, hemiGround: 0x081008, hemiI: 0.35, env: 0.12, elev: -0.3, stars: 0.9, lamps: 1, shafts: 0, eyeLight: 7, trail: 1.6, cloud: 0x102820 },
+    { ...PH, top: 0x4090d4, horizon: 0xff8830, fog: 0xc08c68, sun: 0xffa84c, sunI: 8.6, hemiSky: 0x88a4d0, hemiGround: 0x40341c, hemiI: 0.3, env: 0.71, elev: 0.2, sunAz: 0.5, stars: 0, shafts: 0.8, lamps: 0.22, eyeLight: 2, trail: 1.1, cloud: 0xffa098 },
+    { ...PH, top: 0x040c12, horizon: 0x10302a, fog: 0x0c1c18, sun: 0x8fb8c0, sunI: 0.4, hemiSky: 0x204838, hemiGround: 0x081008, hemiI: 0.35, env: 0.12, elev: -0.3, stars: 0.9, lamps: 1, fill: 0.38, shafts: 0, eyeLight: 7, trail: 1.6, cloud: 0x102820 },
   ],
 
   *makeMaterials(ctx) {
@@ -83,15 +83,15 @@ export default {
   },
 
   parallax: [
-    { speedFactor: 0.3, y: 0, z: -30, len: 200, makeLayer(ctx, M) { const { prim: P } = ctx, g = P.group(), rnd = ctx.rnd(11); let x = 0, i = 0; // ruined temple colonnade
+    { speedFactor: 0.3, y: 0, z: -30, front: 1, len: 200, makeLayer(ctx, M) { const { prim: P } = ctx, g = P.group(), rnd = ctx.rnd(11); let x = 0, i = 0; // ruined temple colonnade
       while (x < 190) { const p = pillar(ctx, M, 3 + rnd() * 4, rnd() < 0.4); p.position.x = x; g.add(p); if (i % 4 === 0) { for (let b = 0; b < 7; b++) g.add(P.box(1.5, 0.75, 1.1, M.stone, x + 1.6 + (b % 4) * 1.55 + (b > 3 ? 0.7 : 0), 0.4 + (b > 3 ? 0.78 : 0), (b % 2) * 0.1)); } x += 5 + rnd() * 9; i++; } return g; } },
     { speedFactor: 0.15, y: 0, z: -62, len: 220, makeLayer(ctx, M) { const { prim: P } = ctx, g = P.group(), rnd = ctx.rnd(12); let x = 0, i = 0; // big trees and one waterfall
       while (x < 210) { const t = tree(ctx, M, 8 + rnd() * 6, i); t.position.x = x; g.add(t); x += 7 + rnd() * 8; i++; }
-      g.add(ctx.geo.rock(M.stone, [11, 17, 7], 94, 5, -9, { seed: 5, detail: 4, uv: 0.12 }), ctx.geo.rock(M.stone, [10, 15, 7], 107, 5, -8, { seed: 8, detail: 4, uv: 0.12 })); const fall = P.plane(3.5, 20, M.water, 100, 11, -2.9); fall.name = 'fall'; g.add(fall); return g; },
+      g.add(ctx.geo.rock(M.stone, [11, 17, 7], 94, 5, -9, { seed: 5, detail: 4, uv: 0.12 }), ctx.geo.rock(M.stone, [10, 15, 7], 107, 5, -8, { seed: 8, detail: 4, uv: 0.12 })); const fall = P.plane(3.5, 16, M.water, 100, 9, -2.9); /* up to 17: above that there is sky between the rocks */ fall.name = 'fall'; g.add(fall); return g; },
       update: (L, dt) => { (L.fall ??= L.a.getObjectByName('fall')).material.map.offset.y -= dt * 0.8; } }, // one shared material: scroll it once
     { speedFactor: 0.07, y: -1, z: -108, len: 260, makeLayer(ctx, M) { const { geo: G } = ctx; return ctx.prim.group().add(G.range(M.hill[0], { len: 260, depth: 50, nx: 170, nz: 16, uv: 0.07, height: (u, d) => G.step(0, 0.5, d) * (12 + 44 * G.fbm(u, d * 0.3, { scale: 5, octaves: 5, seed: 13 }) ** 1.4), color: (c, y) => c.setScalar(0.75 + y * 0.012) })); } },
   ],
-  props: [ // near bank, river, far bank. Only what is low (3 u right behind the water, 6 u at the columns) can be seen in the river from the chase camera
+  props: [ // near bank, river, far bank. Only what is low (about 6 u right behind the water, 10 u at the columns, RIVER_LIFT included) can be seen in the river from the chase camera
     { every: [1.8, 4], z: [-6.2, -2.6], scale: [0.5, 1.1], cover: true, make: (ctx, M, i) => ctx.prim.group().add(ctx.geo.tuft(M.fern, 1.9, 1.15, 3, i, 0.1)) },
     { every: [3.4, 6], z: [2.7, 5], scale: [0.35, 0.65], cover: true, make: (ctx, M, i) => ctx.prim.group().add(ctx.geo.tuft(M.fern, 1.7, 0.9, 2, i + 50, 0.1)) },
     { every: [1.6, 5], z: [-23, -19.4], scale: [0.8, 1.7], cover: true, make: (ctx, M, i) => ctx.prim.group().add(ctx.geo.tuft(M.fern, 1.9, 1.15, 3, i + 90, 0.1)) },
@@ -111,7 +111,7 @@ export default {
     ],
     impact: { colors: [0x8fd060, 0xffc040, 0x604020], n: 40, speed: 9, gravity: -30, life: 0.7 },
     ground: { // mud: heavy clods beside the wet ruts, dust and crumbs where it has dried, clear water in the fords
-      soil: 0x4a3a2a, dry: { colors: [0xb8a488, 0x94846c], drops: 3, clumps: 1, mist: 2.2 }, wet: { colors: [0x3e3126, 0x2c241c, 0x5a4a3a], drops: 12, clumps: 6, mist: 0.3 }, flood: { colors: [0xd8e4e4, 0xffffff, 0xb8c8c0], drops: 30, clumps: 0, mist: 1.2 },
+      soil: 0x4a3a2a, dry: { colors: [0xb8a488, 0x94846c], drops: 0, clumps: 2.5, mist: 2.2 }, wet: { colors: [0x3e3126, 0x2c241c, 0x5a4a3a], drops: 12, clumps: 9, mist: 0.3 }, flood: { colors: [0xd8e4e4, 0xffffff, 0xb8c8c0], drops: 30, clumps: 0, mist: 1.2 },
     },
   },
   obstacles: { // mossy log · stone idol · fallen trunk · parrot flock · spore geyser · rolling boulder

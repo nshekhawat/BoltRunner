@@ -20,7 +20,7 @@ export default {
   lighting: { keyColor: 0x9fb8ff, keyIntensity: 0.8, hemiSky: 0x4050a0, hemiGround: 0x201830, fogDensity: 0.0125, exposure: 1.15, bloomThreshold: 1.3, sunAz: -0.9 },
   envGlow: [0xff3fb0, 0x40c0ff, 0xffb060, 0x40f0ff], // neon the wet road and the robot reflect
   startPhase: 3,
-  dayNight: [ // dawn (grey-blue), noon (overcast), dusk (purple), night (deep blue, neon rules)
+  dayNight: [ // dawn (grey-blue), noon (overcast), dusk (blue over an orange horizon), night (deep blue, neon rules)
     { ...PH, top: 0x3a4a78, horizon: 0xc09090, fog: 0x585070, sun: 0xffd0b0, sunI: 2.6, hemiSky: 0x8090c0, hemiGround: 0x403040, elev: 0.1, stars: 0.1, eyeLight: 3, trail: 1.0 },
     { ...PH, top: 0x6a7898, horizon: 0xb0b8c8, fog: 0x8a90a0, sun: 0xe8ecf4, sunI: 1.3, hemiSky: 0xb0b8d0, hemiGround: 0x505060, hemiI: 0.6, elev: 0.7, stars: 0, eyeLight: 1, trail: 0.8, cloud: 0xc8ccd8 },
     { ...PH, top: 0x2f74c0, horizon: 0xff7436, fog: 0x8a5c66, sun: 0xff984e, sunI: 6.2, hemiSky: 0x7088c8, hemiGround: 0x3a2838, hemiI: 0.3, env: 0.75, elev: 0.18, sunAz: 0.5, stars: 0, shafts: 0.35, lamps: 0.35, eyeLight: 5, trail: 1.3, cloud: 0xff8aa0, cover: 0.65 },
@@ -52,7 +52,7 @@ export default {
       neon: NEON.map(c => std({ color: c, emissive: c, emissiveIntensity: 3, roughness: 0.4 })),
       pole: std({ map: ST.metalMap, roughnessMap: ST.metalRough, color: 0x6a6e78, roughness: 1, metalness: 0.8 }),
       lamp: std({ color: 0xfff4d0, emissive: 0xffc080, emissiveIntensity: 4 }),
-      cone: std({ color: 0xff6a1a, roughness: 0.6 }), coneBand: std({ color: 0xf8f8f8, roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0.25 }),
+      cone: std({ color: 0xff4a12, roughness: 0.6 }), coneBand: std({ color: 0xf8f8f8, roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0.25 }),
       hydrant: std({ color: 0xe0202a, roughness: 0.55, metalness: 0.2 }), postbox: std({ color: 0x2050d0, roughness: 0.6, metalness: 0.2 }),
       drum: std({ map: drumMap, roughness: 0.7, metalness: 0.3 }),
       drone: std({ color: 0xf0f0f0, roughness: 0.5, metalness: 0.3 }), droneDark: std({ color: 0x2a2e3a, roughness: 0.5, metalness: 0.6 }), rotor: std({ color: 0x222222, transparent: true, opacity: 0.6 }),
@@ -67,13 +67,13 @@ export default {
   },
 
   ground: { // asphalt: aggregate, hairline cracks, tar patches, puddles that mirror the far side of the street
-    surface: { gain: 1.9, wetTint: 0x2c2c30, damp: 0.22, mirror: 0.9 }, bump: 0.05, levels: [0.3, 0.72],
+    surface: { gain: 1.9, wetTint: 0x2c2c30, damp: 0.22, mirror: 0.9 }, bump: 0.032, levels: [0.3, 0.72],
     *field(o, S) {
       const g = computeNoise(S, { scale: 96, octaves: 2, seed: 7 }), crack = computeNoise(S, { scale: 5, octaves: 5, seed: 8 }), wide = computeNoise(S, { scale: 3, octaves: 4, seed: 9 }); yield;
       for (let i = 0; i < S * S; i++) {
-        const c = step(0.008, 0.002, Math.abs(crack[i] - 0.5)) * step(0.5, 0.62, wide[i]), patch = step(0.60, 0.61, wide[i]);
-        o.H[i] = 0.5 + (wide[i] - 0.5) * 0.9 + (g[i] - 0.5) * 0.13 * (1 - patch * 0.5) - c * 0.09; o.Q[i] = 0.9;
-        const v = (62 + g[i] * 26) * (1 - c * 0.35) * (1 - patch * 0.12); rgb(o, i, v, v, v * 1.05);
+        const c = step(0.008, 0.002, Math.abs(crack[i] - 0.5)) * step(0.5, 0.62, wide[i]) * step(0.48, 0.56, wide[(i / S | 0) * 2 % S * S + i % S * 2 % S]), patch = step(0.60, 0.61, wide[i]);
+        o.H[i] = 0.5 + (wide[i] - 0.5) * 0.9 + (g[i] - 0.5) * 0.13 * (1 - patch * 0.5) - c * 0.06; o.Q[i] = 0.9;
+        const v = (62 + g[i] * 26) * (1 - c * 0.28) * (1 - patch * 0.12); rgb(o, i, v, v, v * 1.05);
       }
     },
   },
@@ -91,7 +91,7 @@ export default {
   },
 
   parallax: [
-    { speedFactor: 0.32, y: 0, z: -34, len: 200, makeLayer(ctx, M) { const { prim: P } = ctx, g = P.group(), rnd = ctx.rnd(5); let x = 5, i = 0; // shopfronts with neon signs
+    { speedFactor: 0.32, y: 0, z: -34, front: 8.4, len: 200, makeLayer(ctx, M) { const { prim: P } = ctx, g = P.group(), rnd = ctx.rnd(5); let x = 5, i = 0; // shopfronts with neon signs
       while (x < 190) { const w = 10 + rnd() * 9, h = 13 + rnd() * 14, dz = (i % 3) * 1.2; const b = building(ctx, M, w, h, 10, i, true); b.position.set(x + w / 2, 0, dz); g.add(b);
         const sw = 5 + rnd() * 1.6, sign = P.plane(sw, sw, M.sign, (rnd() - 0.5) * 3, 5.4 + rnd() * 3, 5.12); { const uv = sign.geometry.attributes.uv; for (let k = 0; k < 4; k++) uv.setXY(k, (uv.getX(k) + i % 2) / 2, (uv.getY(k) + ((i >> 1) % 2)) / 2); } b.add(sign); if (i % 2) b.add(P.box(0.18, h * 0.55, 0.18, M.neon[(i >> 1) % 2], w * 0.47, h * 0.5, 5.15)); x += w + 0.3 + rnd() * 1.6; i++; } return g; } },
     { speedFactor: 0.16, y: 0, z: -70, len: 220, makeLayer(ctx, M) { const g = ctx.prim.group(), rnd = ctx.rnd(6); let x = 0, i = 0; while (x < 208) { const w = 11 + rnd() * 12, h = 26 + rnd() * 24; const b = building(ctx, M, w, h, 12, i + 1); b.position.x = x + w / 2; g.add(b); x += w + rnd() * 5; i++; } return g; } },
@@ -115,7 +115,7 @@ export default {
     },
   },
   obstacles: { // traffic cone · hydrant + post box · oil drums · delivery drone · manhole steam · runaway trolley
-    small: { impact: 'plastic', makeMesh: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.box(0.9, 0.06, 0.9, M.cone, 0, 0.03, 0), P.cone(0.32, 0.95, M.cone, 0, 0.5, 0, 12), P.cyl(0.2, 0.25, 0.14, M.coneBand, 0, 0.62, 0, 12)); return g; } },
+    small: { impact: 'plastic', makeMesh: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.box(0.9, 0.06, 0.9, M.cone, 0, 0.03, 0), P.cone(0.32, 0.95, M.cone, 0, 0.5, 0, 12), P.cyl(0.2, 0.25, 0.15, M.coneBand, 0, 0.62, 0, 12), P.cyl(0.27, 0.32, 0.15, M.coneBand, 0, 0.32, 0, 12)); return g; } },
     tall: { impact: 'metal', makeMesh: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.cyl(0.24, 0.3, 0.9, M.hydrant, 0, 0.45, 0, 10), P.sphere(0.24, M.hydrant, 0, 0.9, 0, 10), P.cyl(0.1, 0.1, 0.5, M.hydrant, 0, 0.55, 0, 8).rotateX(Math.PI / 2), P.box(0.78, 0.62, 0.62, M.postbox, 0, 1.45, 0), P.cyl(0.36, 0.36, 0.22, M.postbox, 0, 1.79, 0, 12)); return g; } },
     wide: { impact: 'metal', makeMesh: (ctx, M) => { const { prim: P } = ctx, g = P.group(); for (const x of [-0.8, 0, 0.8]) { g.add(P.cyl(0.38, 0.38, 1.2, M.drum, x, 0.6, 0, 24)); for (const y of [0.03, 0.42, 0.8, 1.17]) g.add(P.cyl(0.4, 0.4, 0.05, M.drum, x, y, 0, 24)); g.add(P.cyl(0.386, 0.386, 0.2, M.coneBand, x, 0.61, 0, 24)); } return g; } },
     flyer: { impact: 'plastic', makeMesh: (ctx, M) => { const { prim: P } = ctx, g = P.group(); g.add(P.box(0.6, 0.34, 0.6, M.drone, 0, -0.05, 0), P.box(0.35, 0.3, 0.35, M.droneDark, 0, -0.32, 0), P.box(0.5, 0.1, 0.5, M.droneDark, 0, 0.16, 0));

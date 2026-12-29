@@ -6,12 +6,12 @@ import { TILE, WET, WET_GLSL, RELIEF_GLSL, landOf, slowNoise } from './ground.js
 
 // ---- High-Contrast Mode ----------------------------------------------------
 // Shared uniforms: scenery materials desaturate by `desat`, obstacle/pickup materials gain `sat` extra saturation. Applied after
-// tone mapping and fog so it works in display space. Programs are shared (same injected source), so toggling costs nothing.
+// tone mapping and fog so it works in display space. That part is one uniform and needs no new programs; the plain tone curve that comes with the mode does, so main.js links them when it is switched.
 export const HC = { desat: { value: 0 }, sat: { value: 0 } };
 HC.zero = { value: 0 };
 // ---- Atmosphere ------------------------------------------------------------
 // One set of uniforms shared by every scenery / obstacle / ground material (World writes them, nothing else does).
-export const ATM = { fogColor: { value: new THREE.Color() }, fogSun: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, density: { value: 0.008 }, time: { value: 0 }, scroll: { value: 0 }, noise: { value: null } };
+export const ATM = { fogColor: { value: new THREE.Color() }, fogSun: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, density: { value: 0.008 }, time: { value: 0 }, scroll: { value: 0 }, noise: { value: null }, fill: { value: new THREE.Color() } }; // fill: extra moonlight on obstacles only (`fill` of a preset)
 // ---- Soft shadows ----------------------------------------------------------
 // three reads its shadow map five times whatever the blur, and a wide edge breaks up into noise. Same disk of samples here, more of them on the big map (High).
 // The five outermost come first: where they agree, which is everywhere but inside an edge, the rest are skipped. Shadows fade out toward the rim of the map.
@@ -52,7 +52,7 @@ const RIPPLE_GLSL = `vec2 ripples(vec2 p) { return texture2D(uNoise, vec2(p.x * 
 // The ground and the lane strip share one shader. Every map is read twice, in two cuts that lie at different angles (lane: one is mirrored), and slow
 // noise decides which of the two lies on top; a slow tint adds large patches. That hides the 10 u repeat. Water stands wherever the height map lies below the water
 // level (WET_GLSL, the same formula as wetAt in ground.js); just above the water line the earth is damp: darker, but not shiny.
-const GROUND_PARS = `uniform sampler2D uNoise; uniform float uScroll, uTime, uMirror, uDamp; uniform vec2 uLevels; uniform vec3 uFords; uniform vec4 uLane; uniform vec3 uWetTint;\n${WET_GLSL}${RIPPLE_GLSL}`;
+const GROUND_PARS = `uniform sampler2D uNoise; uniform float uScroll, uTime, uMirror, uDamp; uniform vec3 uLevels, uFords; uniform vec4 uLane; uniform vec3 uWetTint;\n${WET_GLSL}${RIPPLE_GLSL}`;
 const GROUND_MAPS = lane => `
   vec2 gU = vec2((vWPos.x + uScroll) / ${TILE.toFixed(1)}, 3.0 - vWPos.z / ${TILE.toFixed(1)}); vec4 gSlow = texture2D(uNoise, gU * 0.05), gMid = texture2D(uNoise, gU * 0.25 + 0.13); float gCut = groundCut(gMid);
   ${lane ? 'vec2 gA = vec2(gU.x, 0.5 + (uLane.x - vWPos.z) / uLane.y + laneShift(gSlow, gMid)), gB = laneTurn(gA, uLane.zw);' : 'vec2 gA = groundLay(gU), gB = groundTurn(gU);'}
@@ -60,9 +60,9 @@ const GROUND_MAPS = lane => `
   if (gCut < 1.0) { gC = texture2D(map, gA); gP = texture2D(roughnessMap, gA); gN = texture2D(normalMap, gA).xyz * 2.0 - 1.0; } // over about half of the ground one cut hides the other completely, and that one is not read at all
   if (gCut > 0.0) { gC = mix(gC, texture2D(map, gB), gCut); gP = mix(gP, texture2D(roughnessMap, gB), gCut); gM = texture2D(normalMap, gB).xyz * 2.0 - 1.0; } // (on the border of a branch a pixel may pick a wrong mip level, with almost no weight)
   gN = mix(${lane ? 'gN, vec3(gM.x, -gM.y, gM.z)' : 'vec3(0.8 * gN.x + 0.6 * gN.y, 0.8 * gN.y - 0.6 * gN.x, gN.z), vec3(0.8 * gM.x - 0.6 * gM.y, 0.6 * gM.x + 0.8 * gM.y, gM.z)'}, gCut); // each cut's bumps turned back into the world's axes
-  float gFord = groundFord(vWPos.x + uScroll, gMid, uFords), gLevel = groundLevel(groundRegion(gSlow, gMid), gFord, uLevels), gWet = groundWet(gLevel, gP.b), gDamp = smoothstep(0.0, 0.24, gLevel + 0.17 - gP.b), gNear = smoothstep(-5.2, -2.4, vWPos.z);
-  ${lane ? '' : 'if (uRiver.w > 0.0) { gWet = max(gWet, 1.0 - smoothstep(uRiver.z + 0.01, uRiver.z + 0.07, vWPos.y)); gDamp = max(gDamp, 1.0 - smoothstep(uRiver.z + 0.05, -0.02, vWPos.y)); } // the banks of the river: wet at the water, damp up to the top'}
-  vec4 gFine = texture2D(uNoise, vec2(3.3 * gU.x - 4.4 * gU.y, 4.4 * gU.x + 3.3 * gU.y)); float gClose = smoothstep(24.0, 9.0, distance(vWPos, cameraPosition)); gN.xy += (gFine.rg - 0.5) * 0.7 * gClose; gC.rgb *= 1.0 + (0.44 * gFine.g - 0.22) * gClose; // a third, fine octave: crisp grain at the player's feet. It repeats every 1.8 u, so it must be gone before a low sun can draw it as a grid
+  float gFord = groundFord(vWPos.x + uScroll, gMid, uFords), gLevel = groundLevel(groundRegion(gSlow, gMid), gFord, uLevels.xy), gOver = gLevel - gP.b, gWet = groundWet(gOver, uLevels.z, 1.5 * fwidth(gOver)), gDamp = smoothstep(0.0, 0.24, gLevel + 0.17 - gP.b), gNear = smoothstep(-5.2, -2.4, vWPos.z);
+  ${lane ? '' : 'float gHill = smoothstep(0.1, 0.4, vWPos.y); gWet *= 1.0 - gHill; gDamp *= 1.0 - 0.6 * gHill; // water does not stand on a slope\n  if (uRiver.w > 0.0) { gWet = max(gWet, 1.0 - smoothstep(uRiver.z + 0.01, uRiver.z + 0.07, vWPos.y)); gDamp = max(gDamp, 1.0 - smoothstep(uRiver.z + 0.05, -0.02, vWPos.y)); } // the banks of the river: wet at the water, damp up to the top'}
+  vec4 gFine = texture2D(uNoise, vec2(3.3 * gU.x - 4.4 * gU.y, 4.4 * gU.x + 3.3 * gU.y)); float gClose = smoothstep(24.0, 9.0, distance(vWPos, cameraPosition)); gN.xy += (gFine.rg - 0.5) * 0.7 * gClose; gC.rgb *= 1.0 + (0.44 * gFine.g - 0.22) * gClose; ${lane ? '' : `gN.xy *= mix(${C.LOW_SUN_BUMP.toFixed(2)}, 1.0, smoothstep(0.12, 0.5, abs(uSunDir.y)));`} // a third, fine octave: crisp grain at the player's feet. It repeats every 1.8 u, so it must be gone before a low sun can draw it as a grid
   float gShine = uMirror > 0.0 ? gWet * (1.0 - 0.88 * gNear) : gWet;                      // a mirroring street stays matte where the game is played: no glare under obstacles
   gC.rgb *= 0.62 + 0.76 * mix(gSlow.r, gMid.r, 0.35);
   diffuseColor.rgb *= mix(gC.rgb * (1.0 - uDamp * gDamp), gC.rgb * uWetTint * 2.0, gShine); ${lane ? 'diffuseColor.a *= gC.a;' : ''}`;
@@ -80,7 +80,8 @@ vec3 mirrored(vec2 slope) {
 `;
 const WATER_MAPS = `
   vec2 wP = vec2(vWPos.x + uScroll, vWPos.z), wS = ripples(wP) * 0.3; float wD = max(uRiver.z - relief(wP), 0.0); // wS: slope of the ripples, wD: depth
-  float wF = (1.0 - smoothstep(0.015, 0.06, abs(wD - 0.05 - 0.025 * sin(uTime * 0.9 + wP.x * 0.75)))) * smoothstep(0.5, 0.62, texture2D(uNoise, vec2(wP.x * 0.21, wP.y * 0.45 + uTime * 0.01)).g);
+  float wE = max(0.045, fwidth(wD)); // soft edge of the foam. At the far bank a pixel covers more than the whole line: there it is wider and fainter instead, or it would break into dots
+  float wF = (1.0 - smoothstep(0.015, 0.015 + wE, abs(wD - 0.05 - 0.025 * sin(uTime * 0.9 + wP.x * 0.75)))) * 0.045 / wE * smoothstep(0.5, 0.62, texture2D(uNoise, vec2(wP.x * 0.21, wP.y * 0.45 + uTime * 0.01)).g);
   diffuseColor = vec4(mix(diffuseColor.rgb * mix(1.7, 1.0, smoothstep(0.0, 0.5, wD)), vec3(0.62, 0.58, 0.48), wF), max(1.0 - exp(-7.0 * wD), wF * 0.8));`;
 const put = (src, at, code, after = true) => { if (!src.includes(at)) console.error(`shader hook missing: ${at}`); return src.replace(at, after ? at + code : code + at); }; // a three upgrade that renames a chunk must be loud
 function patch(shader, material, kind) {
@@ -98,6 +99,10 @@ function patch(shader, material, kind) {
   if (wind) f = put(f, '#include <normal_fragment_begin>', '\n normal = normalize(vNormal); nonPerturbedNormal = normal;'); // cards carry hand-set volume normals: never flip them on back faces
   if (lit && !ground && kind !== 'water') f = put(f, '#include <opaque_fragment>', `
     outgoingLight = mix(outgoingLight * mix(0.42, 1.0, smoothstep(-0.05, 0.7, abs(vWPos.y))), outgoingLight, clamp(dot(totalEmissiveRadiance, vec3(1.0)), 0.0, 1.0));\n`, false); // contact occlusion: things darken where they meet the ground
+  if (lit && kind === 'obstacle') { // a night so dark that a log on the lane would vanish: it gets moonlight of its own, from above. The root lifts bark and cactus more than a bright bird
+    U.uFill = ATM.fill; f = put(put(f, 'void main() {', 'uniform vec3 uFill;\n', false), '#include <opaque_fragment>', `
+      outgoingLight += uFill * sqrt(diffuseColor.rgb) * (0.7 + 0.3 * dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));\n`, false);
+  }
   // Leaf glow: seen against the sun, a leaf lets light through. Strongest around the sun, on the rim of a crown (its normals point away from its middle) and on the
   // outer leaves (vertex colour, part of diffuseColor). directLight still holds the sun, shadow included: the directional lights are the last ones three works through.
   if (glow) {
@@ -111,7 +116,7 @@ function patch(shader, material, kind) {
   }
   if (ground) {
     const lane = kind === 'lane';
-    const land = landOf(G); Object.assign(U, { uNoise: ATM.noise, uScroll: ATM.scroll, uHills: { value: new THREE.Vector3(...land.hills) }, uRiver: { value: new THREE.Vector4(...land.river) }, uFords: { value: new THREE.Vector3(...(G.water?.fords ?? [0, 0, 0])) }, uLevels: { value: new THREE.Vector2(...G.levels) }, uLane: { value: new THREE.Vector4(WET.laneZ, G.width ?? 1, ...(G.turn ?? WET.turn)) }, uDamp: { value: G.damp ?? 0 }, uWetTint: { value: new THREE.Color(G.wetTint ?? 0x808080) }, uMirror: { value: G.mirror ?? 0 } });
+    const land = landOf(G); Object.assign(U, { uNoise: ATM.noise, uScroll: ATM.scroll, uHills: { value: new THREE.Vector3(...land.hills) }, uRiver: { value: new THREE.Vector4(...land.river) }, uFords: { value: new THREE.Vector3(...(G.water?.fords ?? [0, 0, 0])) }, uLevels: { value: new THREE.Vector3(G.levels[0], G.levels[1], G.levels[2] ?? WET.film) }, uLane: { value: new THREE.Vector4(WET.laneZ, G.width ?? 1, ...(G.turn ?? WET.turn)) }, uDamp: { value: G.damp ?? 0 }, uWetTint: { value: new THREE.Color(G.wetTint ?? 0x808080) }, uMirror: { value: G.mirror ?? 0 } });
     if (!lane) {
       v = put(v, 'void main() {', 'uniform float uScroll;' + RELIEF_GLSL, false);
       v = put(v, '#include <beginnormal_vertex>', `
@@ -159,7 +164,7 @@ function patch(shader, material, kind) {
   #endif`));
   shader.vertexShader = v; shader.fragmentShader = f;
 }
-// kind: 'scenery' | 'obstacle' | 'ground' | 'lane' | 'decal' (occlusion: a dark patch on the ground) | 'water' (river.js, with its uniforms in userData.uniforms). userData.wind = sway amplitude (needs uv.y = 0 at the root), userData.glow = [r, g, b], the colour and strength of light through the leaves, userData.ground = { relief, levels, damp, wetTint, mirror, width }.
+// kind: 'scenery' | 'obstacle' | 'ground' | 'lane' | 'decal' (occlusion: a dark patch on the ground) | 'water' (river.js, with its uniforms in userData.uniforms). userData.wind = sway amplitude (needs uv.y = 0 at the root), userData.glow = [r, g, b], the colour and strength of light through the leaves, userData.ground = { relief, levels, damp, wetTint, mirror, water, width, turn }.
 export function injectHC(material, kind = 'scenery') {
   if (material.isShaderMaterial || material.isSpriteMaterial || material.userData.hc) return material;
   material.userData.hc = kind; material.onBeforeCompile = s => patch(s, material, kind);
@@ -204,7 +209,7 @@ export const mix = (a, b, t) => a + (b - a) * t;
 
 // ---- Dirt on the robot -----------------------------------------------------
 // Splashes that spread from the feet up. The attribute `dirt` (robot.js) says how much of it a part can catch. The pattern is laid out in the coordinates of each joint, so it
-// stays on the metal while the limbs swing. Robot.soil() writes the uniforms: one robot gets dirty, its ghost and its echoes do not.
+// stays on the metal while the limbs swing. Robot.soil() says how much and what colour, Robot.settle() writes the level: one robot gets dirty, its ghost and its echoes do not.
 export const DIRT = { level: { value: 0 }, color: { value: new THREE.Color() } };
 function soil(o) {
   const m = new THREE.MeshStandardMaterial(o); m.customProgramCacheKey = () => 'dirt';
@@ -216,7 +221,7 @@ function soil(o) {
         vDirt.xyz += skinIndex.x * 0.37; // another part of the pattern for every joint: two legs alike would look painted
       #endif`);
     s.fragmentShader = put(put(put(s.fragmentShader, 'void main() {', 'uniform sampler2D uNoise; uniform float uDirt; uniform vec3 uDirtColor; varying vec4 vDirt;\n', false), '#include <map_fragment>', `
-      vec2 dU = vDirt.xy * 1.3 + vDirt.z * vec2(0.9, 0.5); float dF = texture2D(uNoise, dU * 3.7 + 0.31).g, dN = texture2D(uNoise, dU).r * 0.55 + dF * 0.45, dA = mix(0.2, 0.78, uDirt * vDirt.w), dM = 1.0 - smoothstep(dA - 0.05, dA + 0.05, dN);
+      vec2 dU = vDirt.xy * 1.3 + vDirt.z * vec2(0.9, 0.5); float dF = texture2D(uNoise, dU * 3.7 + 0.31).g, dN = texture2D(uNoise, dU).r * 0.55 + dF * 0.45, dA = mix(0.2, ${C.DIRT_COVER.toFixed(2)}, uDirt * vDirt.w), dM = 1.0 - smoothstep(dA - 0.05, dA + 0.05, dN);
       diffuseColor.rgb = mix(diffuseColor.rgb, uDirtColor * (0.6 + 0.8 * dF), dM * 0.94);`), '#include <metalnessmap_fragment>', '\n roughnessFactor = mix(roughnessFactor, 0.85, dM); metalnessFactor *= 1.0 - dM;');
   };
   return m;
@@ -240,14 +245,14 @@ export function makeSharedMaterials() {
   const slow = slowNoise(), { r: cA, g: cB } = slow;
   const noise = canvasTexture(256, (x, y) => { const i = y * 256 + x; return [cA[i] * 255, cB[i] * 255, 0]; }, { srgb: false }); ATM.noise.value = noise; // sky clouds + ground macro variation
   const smoke = canvasTexture(128, (x, y, u, v) => { const n = cB[(y * 2) * 256 + x * 2], ex = Math.sin(u * Math.PI), up = Math.min(1, (1 - v) * 5) * Math.min(1, v * 2.2), a = Math.max(0, n * 2.1 - 0.62) * ex * ex * up; return [255, 255, 255, clamp255(a * 255)]; }, { clamp: true });
-  const spray = (() => { // the shapes of Spray (fx.js), two by two: a drop lying along its path, a lump lit from above, a puff of mist, rings on water. White where they are clear, so no dark rims
+  const spray = (() => { // the shapes of Spray (fx.js), two by two: a clear drop lying along its path, with a rim and a glint; a lump lit from above; a puff of mist; rings on water. White where they are clear, so no dark rims
     const N = 128, d = new Uint8Array(N * N * 4), u = t => smooth(Math.min(1, Math.max(0, t)));
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const tile = (i >> 6) + (j >> 6) * 2, a = ((i & 63) + 0.5) / 64 - 0.5, b = ((j & 63) + 0.5) / 64 - 0.5, n = cA[(j & 63) * 1024 + (i & 63) * 4], m = cB[(j & 63) * 1024 + (i & 63) * 4], r = Math.hypot(a, b) * 2; let v = 1, o = 0;
-      if (tile === 0) { o = 1 - u((Math.hypot(a / (0.11 + 0.09 * (b + 0.45)), b / 0.45) - 0.72) / 0.28); v = 0.7 + 0.3 * u((a + b * 0.3 + 0.16) * 5); }
-      else if (tile === 1) { o = 1 - u((r - 0.62 - (n - 0.5) * 0.9) * 9); v = Math.min(1, Math.max(0.3, 0.72 + (b - a) * 0.75 + (m - 0.5) * 0.9)); }
+      const tile = (i >> 6) + (j >> 6) * 2, a = ((i & 63) + 0.5) / 64 - 0.5, b = ((j & 63) + 0.5) / 64 - 0.5, n = cA[(j & 63) * 1024 + (i & 63) * 4], w = cB[(j & 63) * 512 + (i & 63) * 2], r = Math.hypot(a, b) * 2; let v = 1, o = 0;
+      if (tile === 0) { const q = Math.hypot(a / (0.1 + 0.08 * (b + 0.45)), b / 0.45), glint = Math.hypot((a - 0.03) / 0.07, (b - 0.12) / 0.2); o = (1 - u((q - 0.7) / 0.3)) * (0.3 + 0.45 * u(q * 1.6 - 0.5)) + 0.9 * u(1 - glint); v = 0.8 + 0.2 * u(1 - glint * 0.8); }
+      else if (tile === 1) { o = (1 - u((r - 0.56 - (w - 0.5) * 0.7 - (n - 0.5) * 0.5) * 9)) * u((1 - r) * 8); v = Math.min(1, Math.max(0.36, 0.76 + (b - a) * 0.7 + (n - 0.5) * 1.3)); }
       else if (tile === 2) o = Math.max(0, 1 - r) ** 1.3 * Math.min(1, Math.max(0, n * 2.8 - 0.7));
-      else o = u(1 - Math.abs(r - 0.82) / 0.13) + 0.45 * u(1 - Math.abs(r - 0.5) / 0.1);
+      else o = (0.35 + 0.65 * u((w - 0.36) * 4)) * (0.85 * u(1 - Math.abs(r - 0.86) / 0.1) + 0.35 * u(1 - Math.abs(r - 0.62) / 0.1) + 0.12 * u(1 - Math.abs(r - 0.4) / 0.1));
       const k = (j * N + i) * 4; d[k] = d[k + 1] = d[k + 2] = v * 255; d[k + 3] = Math.min(1, o) * 255;
     }
     const t = new THREE.DataTexture(d, N, N); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;

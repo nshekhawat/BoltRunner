@@ -1,5 +1,5 @@
 // Adaptive quality controller: one owner for every quality lever (tier: shadows, post chain, particle budget, parallax layers, pixel
-// ratio cap; plus dynamic render scale). Policy lives here; main.js supplies the two appliers. Rules: a tier never changes more than once
+// ratio cap; plus dynamic render scale). Policy lives here; main.js supplies the two appliers and linkTier, which links the next tier's programs before a step down. Rules: a tier never changes more than once
 // every 5 s, never during a Journey transition, never when the user picked a tier by hand (render scale still adapts unless the
 // Dynamic resolution setting is off), and every change is logged to the debug overlay with its reason.
 export const TIERS = ['high', 'medium', 'low'];

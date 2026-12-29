@@ -38,7 +38,7 @@ test('wetAt: in range, repeats every 200 u like the scroll, and worlds are as we
 function runGLSL(src, names, env = {}) {
   const js = src.replace(/\/\/.*/g, '').replace(/uniform [^;]*;/g, '').replace(/(?:float|vec2) (\w+)\(([^)]*)\) \{/g, (_, n, p) => `function ${n}(${p.replace(/(?:float|vec[234]) /g, '')}) {`).replace(/float (\w+ =)/g, 'let $1')
     .replace(/vec2\((.*?)\) \+ vec2\((.*?)\);/g, 'add([$1], [$2]);').replace(/vec2\(([^;]*)\);/g, '[$1];').replace(/\b([a-z]\w*)\.([xyzwrgb])\b/gi, (_, v, c) => `${v}[${'xyzw'.indexOf(c) < 0 ? 'rgb'.indexOf(c) : 'xyzw'.indexOf(c)}]`);
-  const lib = { ...env, smoothstep: (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, mix: (a, b, t) => a + (b - a) * t, add: (a, b) => [a[0] + b[0], a[1] + b[1]], mod: (a, n) => a - n * Math.floor(a / n), sin: Math.sin, abs: Math.abs, min: Math.min };
+  const lib = { ...env, smoothstep: (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, mix: (a, b, t) => a + (b - a) * t, add: (a, b) => [a[0] + b[0], a[1] + b[1]], mod: (a, n) => a - n * Math.floor(a / n), sin: Math.sin, abs: Math.abs, min: Math.min, max: Math.max };
   return new Function(...Object.keys(lib), `${js}\nreturn { ${names} };`)(...Object.values(lib));
 }
 
@@ -47,7 +47,7 @@ test('wetAt matches the shader: the GLSL text, run as JavaScript on the same map
   const tex = (u, v) => [sample(noise.r, 256, 256, u, 1 - v, 1, 0), sample(noise.g, 256, 256, u, 1 - v, 1, 0)], mix = (a, b, t) => a + (b - a) * t;
   for (const id of BIOME_IDS) for (let i = 0; i < 700; i++) {
     const x = i * 0.731, z = 2.6 - (i * 0.377) % 14, u = [x / 10, 3 - z / 10], slow = tex(u[0] * 0.05, u[1] * 0.05), mid = tex(u[0] * 0.25 + 0.13, u[1] * 0.25 + 0.13), region = glsl.groundRegion(slow, mid), cut = glsl.groundCut(mid), def = BIOMES[id], ford = glsl.groundFord(x, mid, def.ground.surface.water?.fords ?? [0, 0, 0]);
-    const wet = (h, levels) => glsl.groundWet(glsl.groundLevel(region, ford, levels), h), two = (m, a, c, p, q) => mix(sample(m[a], m.w, m.h, p[0], p[1], 4, c), sample(m[a], m.w, m.h, q[0], q[1], 4, c), cut) / 255; let want = wet(two(maps[id].ground, 'pack', 2, glsl.groundLay(u), glsl.groundTurn(u)), def.ground.levels);
+    const wet = (h, levels) => glsl.groundWet(glsl.groundLevel(region, ford, levels) - h, levels[2] ?? WET.film, 0), two = (m, a, c, p, q) => mix(sample(m[a], m.w, m.h, p[0], p[1], 4, c), sample(m[a], m.w, m.h, q[0], q[1], 4, c), cut) / 255; let want = wet(two(maps[id].ground, 'pack', 2, glsl.groundLay(u), glsl.groundTurn(u)), def.ground.levels);
     const t = 0.5 + (WET.laneZ - z) / def.lane.width; if (t > 0 && t < 1) { const p = [u[0], t + glsl.laneShift(slow, mid)], q = glsl.laneTurn(p, def.lane.turn ?? WET.turn); want = mix(want, wet(two(maps[id].lane, 'pack', 2, p, q), def.lane.levels), two(maps[id].lane, 'color', 3, p, q)); }
     assert.ok(Math.abs(want - wetAt[id](x, z)) < 0.004, `${id} at ${x.toFixed(2)}, ${z.toFixed(2)}: shader ${want}, wetAt ${wetAt[id](x, z)}`);
   }

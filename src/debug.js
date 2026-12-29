@@ -33,7 +33,7 @@ export function contrastTest(env, { palette = 'normal' } = {}) {
         v.set(11, C.PICKUP_HEIGHT, 0).project(camera); const cx = Math.round((v.x + 1) / 2 * size.x), cy = Math.round((v.y + 1) / 2 * size.y);
         v.set(11, C.PICKUP_HEIGHT + 0.5, 0).project(camera); const r = Math.max(3, Math.round(Math.abs((v.y + 1) / 2 * size.y - cy))); // footprint: core + inner halo
         pick.visible = false; draw(TOP); const bg = sample(cx, cy, r);
-        game.obstacles.measureBackgroundSync(renderer, camera); game.obstacles.applyPlate(0); // exactly what the runtime does, once per 1.5 s
+        game.obstacles.measureBackgroundSync(renderer, camera); game.obstacles.applyPlate(0); // exactly what the runtime does when a pickup's beam appears
         pick.visible = true; draw(TOP); const fg = sample(cx, cy, r);
         pick.visible = false; game.obstacles.beamMat.opacity = 0;
         const ratios = fg.map((f, i) => (Math.max(f, bg[i]) + 0.05) / (Math.min(f, bg[i]) + 0.05)).sort((a, b) => a - b), ratio = ratios[ratios.length >> 1]; // median pixel
@@ -51,8 +51,8 @@ export function contrastTest(env, { palette = 'normal' } = {}) {
 // and without it through the tier's own pipeline, and average the luminance difference over its silhouette. Four scroll positions are averaged, so
 // one bush behind the obstacle does not decide the result. d is the difference in relative luminance (0–1), dL the same in perceived lightness (0–100).
 // Compared with perf/readability-baseline.json (recorded before the graphics pass): every value must keep at least 90 % of its baseline; the
-// rebuilt dusk is held against that world's weakest baseline mood instead. raw: skip the comparison (used to record the baseline). x: somewhere else on the lane.
-const READ_X = 15, READ_SCROLL = [0, 29, 47, 71], READ_KEEP = 0.9, PHASES = ['dawn', 'noon', 'dusk', 'night'];
+// rebuilt dusk is held against that world's weakest baseline mood instead. And because 90 % of nearly nothing is nothing, every dL must reach READ_FLOOR too. raw: skip the comparison (used to record the baseline). x: somewhere else on the lane.
+const READ_X = 15, READ_SCROLL = [0, 29, 47, 71], READ_KEEP = 0.9, READ_FLOOR = 9, PHASES = ['dawn', 'noon', 'dusk', 'night'];
 export async function readabilityTest(env, { worlds = BIOME_IDS, raw = false, scroll = READ_SCROLL, x = READ_X } = {}) {
   const { renderer, scene, camera, world, game, switchBiome, draw, jumpMood } = env, gl = renderer.getContext(), O = game.obstacles, size = renderer.getDrawingBufferSize(new THREE.Vector2());
   const startBiome = env.biome.def.id, types = Object.keys(DEFS).filter(t => !DEFS[t].pickup), v = new THREE.Vector3(), box = new THREE.Box3(), results = [];
@@ -87,6 +87,6 @@ export async function readabilityTest(env, { worlds = BIOME_IDS, raw = false, sc
   switchBiome(startBiome); jumpMood(world.phaseIndex());
   const out = { tier: env.quality(), size: [size.x, size.y], results }; if (raw) return out;
   const base = (await (await fetch('perf/readability-baseline.json')).json())[out.tier]; if (!base) throw new Error(`no readability baseline for ${out.tier}`);
-  for (const r of results) { const B = base.filter(b => b.biome === r.biome && b.type === r.type), ref = r.phase === 'dusk' ? Math.min(...B.map(b => b.d)) : B.find(b => b.phase === r.phase).d; r.ref = ref; r.keep = +(r.d / ref).toFixed(2); r.pass = r.d >= READ_KEEP * ref; }
+  for (const r of results) { const B = base.filter(b => b.biome === r.biome && b.type === r.type), ref = r.phase === 'dusk' ? Math.min(...B.map(b => b.d)) : B.find(b => b.phase === r.phase).d; r.ref = ref; r.keep = +(r.d / ref).toFixed(2); r.pass = r.d >= READ_KEEP * ref && r.dL >= READ_FLOOR; }
   return { ...out, pass: results.every(r => r.pass), worst: results.reduce((a, b) => (b.keep < a.keep ? b : a)) };
 }

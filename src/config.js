@@ -96,13 +96,15 @@ export const CONFIG = {
   // ---- Leaves ----------------------------------------------------------------
   GLOW_FOCUS: 9,                     // how closely the glow of a leaf seen against the sun follows the sun: higher = only the trees right beside it. Colour and strength: the leafy materials of each world.
 
-  GLINT: [1.2, 4],                   // brightest the sun may shine back from wet ground (1 = white): along the lane, where the next obstacle must stay clear, and from 6 u beside it.
+  LOW_SUN_BUMP: 0.4,                // how much of the open ground's bumps is left when the sun stands low. It never reaches their far side: at full height they turn sand and asphalt into a field of dark spots. The ruts keep all of theirs
+  GLINT: [1.2, 4],                   // brightest the sun may shine back from wet ground (1 = white): along the lane, where the next obstacle must stay clear, and from 6.5 u beside it (it rises from 2 u on).
 
   // ---- Spray and dirt --------------------------------------------------------
   SPRAY_TOP: 1.2,                    // u. Nothing thrown up by a foot rises higher, so it never hides what comes next. How much flies: particles.ground of each world.
   SPRAY_LAND: [1.65, 2.3],           // a landing against a step: speed, and amount per foot
   SPRAY_ROLL: 20,                    // times per second a rolling chaser throws something up behind it
-  DIRT_DRY: 0.006, DIRT_WET: 0.035, DIRT_RINSE: 0.3, // how much dirtier the robot gets per step on dry and on wet ground (1 = as dirty as it can be), and how much of it a step in a ford takes off
+  DIRT_COVER: 0.5,                  // how far up the noise the dirt reaches on a boot that is as dirty as it can be. 0.5 hides a bit less than half of it: the paint must stay recognizable, and the feet show when to jump
+  DIRT_DRY: 0.005, DIRT_WET: 0.025, DIRT_RINSE: 0.3, // how much dirtier the robot gets per step on dry and on wet ground (1 = as dirty as it can be), and how much of it a step in a ford takes off
 
   // ---- Light in the air (High and Medium) --------------------------------------
   LIGHT_PALE: 0.4,                   // how far sunlight in the air goes from the sun's colour to grey. In a gold haze gold sparks disappear; this leaves them 89 % of their colour difference where it matters most (jungle at dusk)
@@ -115,7 +117,7 @@ export const CONFIG = {
   // ---- The last pass (High) ------------------------------------------------------
   SHUTTER: 1 / 120, BLUR_TAPS: 8, BLUR_CAP: 0.025, // motion blur: s the shutter is open, whatever the frame rate; samples per pixel (the last thing to cut when High is over budget); longest streak, as a share of the screen's width
   GRAIN: 0.024,                      // film grain, darkest to brightest, as a share of white
-  KEEP_SHARP: { side: 1.3, ground: 0.05, top: 4.6, robot: 1.6, ghost: 2.1, echo: 4.4 }, // u. High: what is this close to the middle of the track, off the ground and not above the highest spark is an obstacle, a pickup or a spark; the robot may be higher, this close to x = 0. Its ghost and the echoes run beside it, up to this far behind the track. The last pass keeps all of it crisp and clear
+  KEEP_SHARP: { side: 1.3, ground: 0.05, top: 4.6, robot: 1.7, ghost: 2.65, echo: 2.6 }, // u. High: what is this close to the middle of the track, off the ground and not above the highest spark is an obstacle, a pickup or a spark; the robot may be higher, this close to x = 0. Its ghost and the first echo run beside it, up to this far behind the track with their arms out in a jump (EchoCrew.reach adds the other echoes). The last pass keeps all of it crisp and clear
 
   // ---- River -----------------------------------------------------------------
   RIVER_SCALE: { high: 0.5, medium: 0.25 }, // size of the reflection against the picture. The first thing to cut when High is over budget. Low mirrors the baked sky only.

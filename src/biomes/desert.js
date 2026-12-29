@@ -18,8 +18,8 @@ export default {
   dayNight: [ // dawn, noon, dusk, night
     { ...PH, top: 0x4a74b8, horizon: 0xf2b27c, fog: 0xe0a676, sun: 0xffb469, sunI: 8.4, hemiSky: 0xb0b8ff, hemiGround: 0xa07050, elev: 0.2, stars: 0, eyeLight: 1,  trail: 1.0, cloud: 0xffd0b8 },
     { ...PH, top: 0x1e5fc8, horizon: 0x8fbde8, fog: 0xd2c0a4, sun: 0xfff0d0, sunI: 3.2, hemiSky: 0xbfdfff, hemiGround: 0xc9915a, hemiI: 0.55, env: 0.6, elev: 0.8, stars: 0, eyeLight: 0, trail: 0.8, cloud: 0xffffff },
-    { ...PH, top: 0x3f8ed8, horizon: 0xff7e2a, fog: 0xd8957a, sun: 0xffa04a, sunI: 10, hemiSky: 0x8ea6e0, hemiGround: 0xa8683c, hemiI: 0.34, env: 0.75, elev: 0.2, sunAz: 0.5, stars: 0, shafts: 0.5, lamps: 0.35, eyeLight: 2, trail: 1.0, cloud: 0xff9a9a, cover: 0.55 },
-    { ...PH, top: 0x050818, horizon: 0x18244e, fog: 0x121a36, sun: 0x8fa8ff, sunI: 0.5, hemiSky: 0x2a3a70, hemiGround: 0x101020, hemiI: 0.3, env: 0.12, elev: -0.35, stars: 1, lamps: 1, shafts: 0, eyeLight: 8, trail: 1.6, cloud: 0x1e2a50 },
+    { ...PH, top: 0x3f8ed8, horizon: 0xff7e2a, fog: 0xd8957a, sun: 0xffa04a, sunI: 10, hemiSky: 0x8ea6e0, hemiGround: 0xa8683c, hemiI: 0.34, env: 0.75, elev: 0.2, sunAz: 0.5, stars: 0, shafts: 0.5, lamps: 0.22, eyeLight: 2, trail: 1.0, cloud: 0xff9a9a, cover: 0.55 },
+    { ...PH, top: 0x050818, horizon: 0x18244e, fog: 0x121a36, sun: 0x8fa8ff, sunI: 1, hemiSky: 0x2a3a70, hemiGround: 0x101020, hemiI: 0.3, env: 0.12, elev: -0.35, stars: 1, lamps: 1, shafts: 0, eyeLight: 8, trail: 1.6, cloud: 0x1e2a50 },
   ],
 
   *makeMaterials(ctx) {
@@ -34,7 +34,7 @@ export default {
     const twigs = T.cardTexture(S, (g, n) => { const R = ctx.rnd(5); for (let i = 0; i < 90; i++) { const v = 90 + R() * 90; g.strokeStyle = `rgb(${v * 1.25 | 0},${v | 0},${v * 0.62 | 0})`; g.lineWidth = 1 + R() * 1.8; g.beginPath(); const a = R() * 6.28, r = n * 0.46; g.moveTo(n / 2 + Math.cos(a) * r, n / 2 + Math.sin(a) * r); g.quadraticCurveTo(R() * n, R() * n, n / 2 + Math.cos(a + 2 + R()) * r * R(), n / 2 + Math.sin(a + 2 + R()) * r * R()); g.stroke(); } }, [150, 120, 75]);
     const grass = T.cardTexture(S, (g, n) => { const R = ctx.rnd(9); for (let i = 0; i < 60; i++) { const v = 120 + R() * 80, x = n * (0.3 + R() * 0.4); g.strokeStyle = `rgb(${v * 1.12 | 0},${v * 0.95 | 0},${v * 0.55 | 0})`; g.lineWidth = 1.5 + R() * 2.5; g.beginPath(); g.moveTo(x, n); g.quadraticCurveTo(x + (R() - 0.5) * 30, n * 0.5, x + (R() - 0.5) * n * 0.9, n * (0.05 + R() * 0.5)); g.stroke(); } }, [170, 145, 85]); yield;
     return {
-      rock: std({ map: rockMap, normalMap: rockNormal, roughness: 0.95, metalness: 0 }), grass: ctx.leafy(grass, { wind: 0.09, glow: [1.1, 1.25, 0.4] }), // dry stalks: straw rather than green
+      rock: std({ map: rockMap, normalMap: rockNormal, roughness: 0.95, metalness: 0 }), grass: ctx.leafy(grass, { wind: 0.09, glow: [0.5, 0.42, 0.26] }), // dry stalks: straw rather than green, and weak: bright gold belongs to the sparks
       cactus: std({ map: cactusMap, roughness: 0.72 }), spine: std({ color: 0xf5f0d0, roughness: 0.9 }), flower: std({ color: 0xff6aa0, emissive: 0x802040, emissiveIntensity: 0.3 }),
       feather: std({ color: 0x3a2a24, roughness: 0.9 }), skin: std({ color: 0xd86a50, roughness: 0.7 }), beak: std({ color: 0xf0d080, roughness: 0.6 }),
       vent: std({ map: ST.metalMap, roughnessMap: ST.metalRough, normalMap: ST.metalNormal, color: 0x8a8f98, roughness: 1, metalness: 0.9 }),
@@ -48,13 +48,13 @@ export default {
   },
 
   ground: { // wind-rippled sand with pebbles; a few damp patches
-    surface: { relief: 2.6, gain: 1.3, wetTint: 0x64584a, damp: 0.4 }, bump: 0.26, levels: [-0.6, 0.3],
+    surface: { relief: 2.6, gain: 1.3, wetTint: 0x64584a, damp: 0.4 }, bump: 0.26, levels: [-0.6, 0.2],
     *field(o, S) {
       const grain = computeNoise(S, { scale: 64, octaves: 3, seed: 11 }), wide = computeNoise(S, { scale: 3, octaves: 4, seed: 12 }), bend = computeNoise(S, { scale: 4, octaves: 3, seed: 13 }), sand = warp(computeNoise(S, { scale: 6, octaves: 5, seed: 3 }), wide, bend, S, 0.45); yield; // bent: a low sun shows every straight line
       const peb = scatter(S, S, TILE, TILE, 74, 260, 0.018, 0.09, 1.3); yield;
       for (let i = 0; i < S * S; i++) {
         const x = i % S / S, y = (i / S | 0) / S, h = sand[i], g = grain[i], rip = Math.sin(((x * 4 + y * 13) + h * 5 + wide[i] * 3) * 6.283) * step(0.5, 0.68, wide[i]), p = dome(peb.d[i], (g - 0.5) * 1.2);
-        o.H[i] = 0.42 + (wide[i] - 0.5) * 0.4 + (h - 0.5) * 0.34 + rip * 0.03 + (g - 0.5) * 0.16 + p * 0.34; o.Q[i] = 0.98;
+        o.H[i] = 0.42 + (wide[i] - 0.5) * 0.26 + (h - 0.5) * 0.18 + rip * 0.03 + (g - 0.5) * 0.16 + p * 0.34; o.Q[i] = 0.98;
         const d = 1.06 - g * 0.24; rgb(o, i, mix(200, 238, h) * d, mix(148, 184, h) * d, mix(98, 130, h) * d);
         if (p > 0.05) rgb(o, i, 178, 118, 84, 0.62 + peb.id[i] * 0.6);
       }
@@ -95,7 +95,7 @@ export default {
     ambient: [{ count: 160, color: 0xfff2d0, size: 0.09, opacity: 0.5, vel: [-0.4, 0, 0], sway: 0.3, area: { x: [-10, 30], y: [0, 8], z: [-8, 8] } }],
     impact: { colors: [0xffd060, 0xff8a30, 0xfff0a0], n: 40, speed: 9, gravity: -30, life: 0.7 },
     ground: { // sand and dust; dark mud in the few damp patches
-      soil: 0xa8683c, dry: { colors: [0xecd2b4, 0xdcb894, 0xf4e0c8], drops: 3, clumps: 0.4, mist: 4.5 }, wet: { colors: [0x7a4c30, 0x5e3a26], drops: 6, clumps: 1.5, mist: 0.4 }, flood: { colors: [0xd8c4a8, 0xb89a78], drops: 10, clumps: 0, mist: 0.6 },
+      soil: 0xa8683c, dry: { colors: [0xecd2b4, 0xdcb894, 0xf4e0c8], drops: 0, clumps: 1.6, mist: 4.5 }, wet: { colors: [0x7a4c30, 0x5e3a26], drops: 6, clumps: 1.5, mist: 0.4 }, flood: { colors: [0xd8c4a8, 0xb89a78], drops: 10, clumps: 0, mist: 0.6 },
     },
   },
   obstacles: { // small cactus · tall saguaro · cluster of 3 · vulture · steam vent · tumbleweed

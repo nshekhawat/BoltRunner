@@ -10,13 +10,13 @@ export const AIR = { lamps: { value: 0 }, shafts: { value: 0 }, sun: { value: ne
 // ---- Lamps --------------------------------------------------------------------------------------------------------------------------------------
 // One material for every cone of a world; the vertex colour says how bright a lamp is. The dust hangs in the world, so a moving lamp sweeps through it.
 // Only the far side of a cone is drawn: whatever stands on the track is in front of the light, a dark shape against it, and never veiled by it.
-export const beamMaterial = () => new THREE.ShaderMaterial({ uniforms: { uLamps: AIR.lamps, uNoise: ATM.noise, uScroll: ATM.scroll, uTime: ATM.time }, vertexShader: `varying vec3 vN, vW, vC; varying float vT;
-void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = mat3(modelMatrix) * normal; vC = color; vT = uv.y; gl_Position = projectionMatrix * viewMatrix * w; }`, fragmentShader: `uniform float uLamps, uScroll, uTime; uniform sampler2D uNoise; varying vec3 vN, vW, vC; varying float vT;
+export const beamMaterial = () => new THREE.ShaderMaterial({ uniforms: { uLamps: AIR.lamps, uNoise: ATM.noise, uScroll: ATM.scroll, uTime: ATM.time, uFogDensity: ATM.density }, vertexShader: `varying vec3 vN, vW, vC; varying float vT;
+void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = mat3(modelMatrix) * normal; vC = color; vT = uv.y; gl_Position = projectionMatrix * viewMatrix * w; }`, fragmentShader: `uniform float uLamps, uScroll, uTime, uFogDensity; uniform sampler2D uNoise; varying vec3 vN, vW, vC; varying float vT;
 void main() {
   float deep = abs(dot(normalize(vN), normalize(cameraPosition - vW))), thin = (1.0 - vT) * (1.0 - vT) / (0.35 + vT); // the eye looks through more lit air in the middle of a cone than at its rim, and the light thins out as the cone widens
   vec2 p = vec2((vW.x + uScroll) * 0.11 + uTime * 0.01, vW.y * 0.23 + vW.z * 0.17 - uTime * 0.02);
   float dust = 0.45 + 2.2 * texture2D(uNoise, p).r * texture2D(uNoise, p * 2.5 + 0.4).g;
-  float glow = uLamps * deep * deep * thin * dust * smoothstep(0.0, 0.5, vW.y);
+  float haze = uFogDensity * distance(vW, cameraPosition), glow = uLamps * 1.7 * pow(deep, 5.0) * thin * dust * smoothstep(0.0, 0.5, vW.y) * exp(-haze * haze); // steep toward the rim: the eye sees light on a curve, and a gentler fall would look like the edge of a sheet of paper
   vec3 color = vC;
   #ifdef TONE_MAPPING
     color = sqrt(color * max(color.r, max(color.g, color.b))); glow *= 0.3 + 1.7 * uLamps; // drawn straight to the canvas, light adds up in display terms: there the same light shows more on a dark night than on bright snow at dusk

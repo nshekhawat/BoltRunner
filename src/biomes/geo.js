@@ -98,5 +98,5 @@ export function groundShade(mat, prop, y = 0, dx = 0, dz = 0) {
   const foot = new THREE.Box2(), all = new THREE.Box2(), c = new THREE.Vector2(), a = new THREE.Vector2(), b = new THREE.Vector2(); prop.updateMatrixWorld(true);
   prop.traverse(o => { if (!o.isMesh || o.name || o.material.transparent) return; const q = o.geometry.attributes.position; for (let i = 0; i < q.count; i++) { _p.fromBufferAttribute(q, i).applyMatrix4(o.matrixWorld); c.set(_p.x, _p.z); all.expandByPoint(c); if (_p.y < prop.position.y + 0.5) foot.expandByPoint(c); } });
   if (foot.isEmpty()) return null; foot.getSize(a); all.getSize(b); foot.getCenter(c);
-  const m = mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat, c.x, y + 0.02, c.y, false); m.scale.set(0.5 + a.x * 1.25 + (b.x - a.x) * 0.3, 1, 0.5 + a.y * 1.25 + (b.y - a.y) * 0.3); m.rotation.set(-Math.atan(dz), 0, Math.atan(dx)); return m;
+  const m = mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat, c.x, y + 0.02, c.y, false); m.scale.set(0.5 + a.x + Math.min(1.2, a.x * 0.6) + (b.x - a.x) * 0.3, 1, 0.5 + a.y + Math.min(1.2, a.y * 0.6) + (b.y - a.y) * 0.3); m.rotation.set(-Math.atan(dz), 0, Math.atan(dx)); return m;
 }

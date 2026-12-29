@@ -1,7 +1,7 @@
 // Runs the deterministic benchmark (?bench=1) headless on the real GPU for every tier and writes a JSON report.
-// usage: node perf/bench.mjs [--out=perf/current.json] [--tiers=high,medium,low] [--biomes=desert,city,jungle,frostpeak,journey] [--secs=60] [--jsecs=90] [--label=text] [--vsync] [--against=perf/graphics-baseline.json]
+// usage: node perf/bench.mjs [--out=perf/current.json] [--tiers=high,medium,low] [--biomes=desert,city,jungle,frostpeak,journey] [--secs=60] [--jsecs=90] [--label=text] [--vsync] [--webgpu] [--against=perf/graphics-baseline.json]
 // Default: vsync off (frame time = throughput; a fast GPU queues frames unboundedly, so isolated 100+ ms gaps there are queue flushes, not stutter).
-// --vsync: real presentation timing; this is the mode for judging stutter (p99, max, Journey frameMax), and the only one whose GPU times mean anything.
+// --vsync: real presentation timing; this is the mode for judging stutter (p99, max, Journey frameMax). Its GPU times follow the GPU's own clock: compare two builds by `work` (see src/bench.js).
 // --against: also print every row against the graphics budgets, which are relative to that report. The viewport is a true 1280×720 (the window is 87 px taller).
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';

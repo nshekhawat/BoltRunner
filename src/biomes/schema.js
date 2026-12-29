@@ -4,7 +4,7 @@
 
 export const ARCHETYPES = ['small', 'tall', 'wide', 'flyer', 'hazard', 'chaser'];
 
-// One lighting preset. dayNight has four of these: [dawn, noon, dusk, night]. Optional numbers: aurora, cover (cloud amount) and sunAz, the sun's
+// One lighting preset. dayNight has four of these: [dawn, noon, dusk, night]. Optional numbers: aurora, cover (cloud amount), lamps (light cones: 0 by day, 1 at night), fill (moonlight on obstacles only, for a night in which they would vanish) and sunAz, the sun's
 // azimuth in this mood (default: lighting.sunAz). The camera looks along 0.71 rad and sees about 0.02 to 1.40, so 0.5 puts the sun in frame.
 export const PHASE = { top: 'number', horizon: 'number', fog: 'number', sun: 'number', sunI: 'number', hemiSky: 'number', hemiGround: 'number', hemiI: 'number', env: 'number', elev: 'number', stars: 'number', shafts: 'number', eyeLight: 'number', trail: 'number', cloud: 'number' };
 
@@ -21,8 +21,8 @@ export const SCHEMA = {
   makeMaterials: 'function',                  // generator: yields between expensive textures so Journey can build on idle time
   ground: { surface: 'object', bump: 'number', levels: 'array', field: 'function' }, // field, bump, levels: see ground.js. surface: relief (u), gain (brightness), damp (how much darker damp ground is, 0–1), wetTint, mirror, water (a river beside the track: { mid (z of its middle), half (half its width), level, depth, color, fords: [x, x, half length] }, see ground.js and river.js)
   lane: { width: 'number', bump: 'number', levels: 'array', field: 'function' }, // optional turn, see WET in ground.js
-  parallax: [{ makeLayer: 'function', speedFactor: 'number', y: 'number', z: 'number', len: 'number' }, 3],
-  props: [{ make: 'function', every: 'array', z: 'array' }, 0], // every: gap range along the track, z: depth range. Optional: scale range, cover (ground cover: not on Low), shade (height of the dark patch beneath, 0 = none), update(group, dt, time) for named parts
+  parallax: [{ makeLayer: 'function', speedFactor: 'number', y: 'number', z: 'number', len: 'number' }, 3], // nearest first. Optional for the nearest: front, how far (u) in front of z it begins (default 6). There motion blur changes from the ground's pace to the strip's
+  props: [{ make: 'function', every: 'array', z: 'array' }, 0], // every: gap range along the track, z: depth range. Optional: scale range, cover (ground cover: not on Low), shade (height of the dark patch beneath, 0 = none), gaps (sunbeams fall between these), update(group, dt, time) for named parts
   particles: { ambient: [AMBIENT, 0], impact: { colors: 'array', n: 'number', speed: 'number', gravity: 'number', life: 'number' }, ground: { soil: 'number', dry: SPRAY, wet: SPRAY, flood: SPRAY } }, // ground: what a step throws up on dry, wet and flooded ground, and the colour of the dirt it leaves on the robot (see Spray in fx.js)
   obstacles: { small: OBSTACLE, tall: OBSTACLE, wide: OBSTACLE, flyer: OBSTACLE, hazard: OBSTACLE, chaser: OBSTACLE },
   pickup: { makePickupShell: 'function' },

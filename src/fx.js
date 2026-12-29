@@ -41,10 +41,11 @@ export class Particles {
 
 // ---- Spray ----------------------------------------------------------------------------------------------------------------------------------------
 // All in one draw: small fast drops, a few big tumbling clumps, slow mist, and rings that spread on water. Each world says how much of each a step throws up on dry, wet and flooded
-// ground (particles.ground). Everything flies backward, stays behind the robot and under SPRAY_TOP: nothing may hide the next obstacle.
+// ground (particles.ground). What feet throw up flies backward and stays behind the robot, what a rolling chaser throws up flies out behind the chaser, and all of it
+// stays under SPRAY_TOP: nothing may hide the next obstacle.
 const KINDS = { // tile of the texture, size (u), life (s), gravity (u/s²), drag (1/s), speed off the ground: back, up, sideways (u/s), carry (share of the runner's own speed it keeps: a foot swings forward as it lets go), tumbling (rad/s), opacity, growth (u/s)
   drops: { tile: 0, size: [0.05, 0.24], life: [0.35, 0.65], g: -15, drag: 0.8, back: 2.4, up: 3.6, side: 2.2, carry: [0.4, 0.9], spin: 0, alpha: 0.95, grow: 0 },
-  clumps: { tile: 1, size: [0.1, 0.42], life: [0.6, 1], g: -18, drag: 0.3, back: 1.6, up: 3.4, side: 1.9, carry: [0.4, 0.88], spin: 11, alpha: 1, grow: 0 },
+  clumps: { tile: 1, size: [0.07, 0.32], life: [0.6, 1], g: -18, drag: 0.3, back: 1.6, up: 3.4, side: 1.9, carry: [0.4, 0.88], spin: 11, alpha: 1, grow: 0 },
   mist: { tile: 2, size: [0.5, 1], life: [0.5, 1], g: 0, drag: 2.4, back: 0.9, up: 0.8, side: 0.9, carry: [0.3, 0.8], spin: 0.8, alpha: 0.3, grow: 0.6 },
   ring: { tile: 3, size: [0.3, 0.5], life: [0.4, 0.55], g: 0, drag: 0, back: 0, up: 0, side: 0, carry: [0, 0], spin: 0, alpha: 0.7, grow: 3 },
 }, NAMES = Object.keys(KINDS), LIST = NAMES.map(k => KINDS[k]), RIGHT = (([x, , z]) => { const l = Math.hypot(x, z); return [-z / l, x / l]; })(C.CAMERA_LOOK.map((v, i) => v - C.CAMERA_POS[i])); // RIGHT: which way is right on the screen, as (x, z)
@@ -79,7 +80,7 @@ export class Spray extends Particles {
   hit(ground, wet, x, y, z, force, more, dir) {
     const S = this.share; S[0] = 1 - ramp(0.05, 0.3, wet); S[2] = ramp(0.72, 0.92, wet); S[1] = 1 - S[0] - S[2];
     for (let g = 0; g < 3; g++) { const G = g === 0 ? ground.dry : g === 1 ? ground.wet : ground.flood; if (S[g] > 0.02) for (let k = 0; k < 3; k++) this.toss(k, G[NAMES[k]] * S[g] * more, x, y, z, G.colors, force, dir); }
-    if (S[2] > 0.5) this.toss(3, Math.min(1, more), x + 0.25, 0.03, z, ground.flood.colors, 1, dir);
+    if (S[2] > 0.5) this.toss(3, Math.min(1, more), x + 0.25, 0.03, z * 0.2, ground.flood.colors, 1, dir); // the rings of both feet spread from almost one place: side by side they would draw an 8
     return S;
   }
   update(dt, scroll) {

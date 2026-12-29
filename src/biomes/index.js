@@ -37,7 +37,7 @@ function makeCtx(shared, inst) {
   };
 }
 
-// Ambient particle field from an AMBIENT spec: points drifting with `vel`, wrapping inside `area` (behind or beside the lane, never in front).
+// Ambient particle field from an AMBIENT spec: points drifting with `vel`, wrapping inside `area` (keep it behind or beside the lane: nothing checks it, and the desert's thin dust is the one exception).
 function makeAmbient(spec, shared, R) {
   const n = spec.count, pos = new Float32Array(n * 3), seed = new Float32Array(n), ax = spec.area.x, ay = spec.area.y, az = spec.area.z;
   for (let i = 0; i < n; i++) { pos[i * 3] = ax[0] + R() * (ax[1] - ax[0]); pos[i * 3 + 1] = ay[0] + R() * (ay[1] - ay[0]); pos[i * 3 + 2] = az[0] + R() * (az[1] - az[0]); seed[i] = R() * 6.28; }

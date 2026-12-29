@@ -8,10 +8,10 @@ export default {
   palette: { sky: 0xa8d0f0, fog: 0xdce8f4, ground: 0xf0f4f8, accent: 0x40c0ff, rim: 0x1a2a50, obstacleTints: [0xffffff, 0xe8f4ff, 0xd8ecff] },
   lighting: { keyColor: 0xf0f6ff, keyIntensity: 1.8, hemiSky: 0xc0e0ff, hemiGround: 0x8090a0, fogDensity: 0.0095, exposure: 0.95, bloomThreshold: 1.8, sunAz: -0.7 },
   startPhase: 1,
-  dayNight: [ // pink dawn, bright noon, lavender dusk, deep-blue aurora night
+  dayNight: [ // pink dawn, bright noon, orange dusk, deep-blue aurora night
     { ...PH, top: 0x7080b8, horizon: 0xf8c8c0, fog: 0xe0d0d8, sun: 0xffd0b8, sunI: 3.3, hemiSky: 0xc0c8f0, hemiGround: 0x907888, elev: 0.14, stars: 0.1, eyeLight: 2, trail: 1.0, cloud: 0xffe0d8 },
     { ...PH, top: 0x2a68b8, horizon: 0xa8cbe8, fog: 0xc2d8ea, sun: 0xffe6c8, sunI: 3.4, hemiSky: 0xc0e0ff, hemiGround: 0x8090a0, hemiI: 0.3, env: 0.85, elev: 0.42, stars: 0, eyeLight: 0, trail: 0.8 },
-    { ...PH, top: 0x4a96dc, horizon: 0xff9a5e, fog: 0xd4a4ac, sun: 0xffb06c, sunI: 7.7, hemiSky: 0x9cb0dc, hemiGround: 0x806878, hemiI: 0.3, env: 0.72, elev: 0.18, sunAz: 0.5, stars: 0, shafts: 0.5, lamps: 0.35, eyeLight: 3, trail: 1.1, cloud: 0xffa8b0 },
+    { ...PH, top: 0x4a96dc, horizon: 0xff9a5e, fog: 0xd4a4ac, sun: 0xffb06c, sunI: 7.7, hemiSky: 0x9cb0dc, hemiGround: 0x806878, hemiI: 0.3, env: 0.72, elev: 0.18, sunAz: 0.5, stars: 0, shafts: 0.5, lamps: 0.22, eyeLight: 3, trail: 1.1, cloud: 0xffa8b0 },
     { ...PH, top: 0x030616, horizon: 0x1a2c5a, fog: 0x1a2440, sun: 0xa0b8ff, sunI: 0.5, hemiSky: 0x304880, hemiGround: 0x101828, hemiI: 0.4, env: 0.2, elev: -0.3, stars: 1, lamps: 1, eyeLight: 6, trail: 1.6, aurora: 1, cloud: 0x203050 },
   ],
 
@@ -42,7 +42,7 @@ export default {
   },
 
   ground: { // packed snow with lumps and wind-carved ripples; the wet parts are blue ice
-    surface: { relief: 3, gain: 1.12, wetTint: 0x66869c, damp: 0 }, bump: 0.3, levels: [-0.1, 0.5],
+    surface: { relief: 3, gain: 1.12, wetTint: 0x66869c, damp: 0 }, bump: 0.3, levels: [-0.1, 0.56, 0.28], // a wide border: snow turns to slush before it is ice
     *field(o, S) {
       const g = computeNoise(S, { scale: 32, octaves: 4, seed: 81 }), wide = computeNoise(S, { scale: 3, octaves: 3, seed: 83 }), bend = computeNoise(S, { scale: 4, octaves: 3, seed: 78 }), w = warp(computeNoise(S, { scale: 5, octaves: 4, seed: 82 }), wide, bend, S, 0.45), lump = scatter(S, S, TILE, TILE, 76, 150, 0.04, 0.2, 1.4); yield;
       for (let i = 0; i < S * S; i++) {
@@ -84,7 +84,7 @@ export default {
     ],
     impact: { colors: [0xffffff, 0xa0e0ff, 0x60c0ff], n: 40, speed: 9, gravity: -30, life: 0.7 },
     ground: { // powder and lumps of packed snow; chips of ice
-      soil: 0xe6f0fa, dry: { colors: [0xffffff, 0xdcecfa], drops: 3, clumps: 1.4, mist: 2.4 }, wet: { colors: [0xd8f0ff, 0xb8dcf4], drops: 6, clumps: 0.6, mist: 0.6 }, flood: { colors: [0xe8f8ff, 0xc0e4f8], drops: 9, clumps: 0, mist: 0.5 },
+      soil: 0xb4cae0, dry: { colors: [0xffffff, 0xdcecfa], drops: 0, clumps: 3, mist: 2.4 }, wet: { colors: [0xd8f0ff, 0xb8dcf4], drops: 6, clumps: 0.6, mist: 0.6 }, flood: { colors: [0xe8f8ff, 0xc0e4f8], drops: 9, clumps: 0, mist: 0.5 },
     },
     breath: { colors: [0xffffff, 0xe0f0ff], every: 1.6 },
   },

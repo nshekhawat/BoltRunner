@@ -27,7 +27,7 @@ function addOutline(group, mat) {
 const disposeTree = root => root.traverse(o => { if (o.geometry && !o.userData.keep) o.geometry.dispose(); });
 // Named children that opt into archetype animation, gathered once at build time so the per-frame animation never traverses.
 function animParts(root) { const a = { spin: [], flap: [], roll: [], flicker: [], plume: null }; root.traverse(o => { if (o.name in a && o.name !== 'plume') a[o.name].push(o); else if (o.name === 'plume') a.plume = o; }); return a; }
-const collectGeometries = (root, out) => { root.traverse(o => { if (o.geometry && !o.userData.keep) out.push(o.geometry); }); return out; };
+export const collectGeometries = (root, out) => { root.traverse(o => { if (o.geometry && !o.userData.keep) out.push(o.geometry); }); return out; };
 
 // ---- Health pickup: invariant recognition layer -----------------------------------------------
 const WHITE = new THREE.Color(0xffffff), DARK = new THREE.Color();
@@ -51,7 +51,7 @@ export class Obstacles {
     this.dbgMat = new THREE.MeshBasicMaterial({ color: 0xffff00, wireframe: true });
     this.outlineMat = new THREE.MeshBasicMaterial({ color: 0x1a1020, side: THREE.BackSide }); this.outlineMat.visible = false; // the cartoon outline is an accessibility aid now: High-Contrast Mode switches it on
     this.pickOutline = this.outlineMat.clone(); this.pickOutline.visible = true;
-    // Halo: a backing plate in the palette's complementary hue whose lightness is the inverse of the scene's (dark on bright days, bright at night),
+    // Halo: a backing plate that is the opposite of the scene (black on bright days, white at night),
     // drawn with depth test off so it shows through fog, rain, snow and dust. This is the contrast guarantee.
     this.haloMat = new THREE.SpriteMaterial({ map: shared.textures.disc, color: 0xffffff, transparent: true, depthTest: false, depthWrite: false, opacity: 1, fog: false });
     this.rimMat = new THREE.SpriteMaterial({ map: shared.textures.disc, color: 0xffffff, transparent: true, depthTest: false, depthWrite: false, opacity: 0.9, fog: false }); // complement-hue ring around the plate
@@ -134,8 +134,8 @@ export class Obstacles {
     this.pools.pickup = this.pickups.filter(p => !p.visible); this.pools.power = this.power.visible ? [] : [this.power];
     return old;
   }
-  // Contrast guarantee. The plate is a light or dark tint of the complement hue depending on what is actually behind the pickup lane:
-  // display luminance > 0.176 → near-black plate, else near-white plate (with hysteresis). Either way the median footprint pixel clears 4.5:1.
+  // Contrast guarantee. The plate is black or white, depending on what is actually behind the pickup lane: display luminance > 0.176 → black, else
+  // white. Either way the median footprint pixel clears 4.5:1.
   // Pure black or white plate: at the crossover luminance (~0.176) only the extremes reach 4.5:1, so the complement hue lives on the rim sprite and the beam.
   // White is 6, not 1: the tone curve turns 1 into light grey (0.76), which cannot reach 4.5:1 there.
   setBackgroundLuminance(l) { this.sceneL = l; this.plateDark = l > 0.176; this.plateTarget.setScalar(this.plateDark ? 0 : 6); }

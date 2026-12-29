@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WET, WET_GLSL, RELIEF_GLSL, buildGroundSync, makeWetAt, reliefAt, landOf, fordGap, slowNoise, sample } from '../src/ground.js';
+import { WET, FLAT, WET_GLSL, RELIEF_GLSL, buildGroundSync, makeWetAt, reliefAt, landOf, fordGap, slowNoise, sample } from '../src/ground.js';
 import { BIOMES, BIOME_IDS } from '../src/biomes/registry.js';
 
 const S = 128, noise = slowNoise(), maps = Object.fromEntries(BIOME_IDS.map(id => [id, buildGroundSync(BIOMES[id], S)])), wetAt = Object.fromEntries(BIOME_IDS.map(id => [id, makeWetAt(BIOMES[id], maps[id], noise)]));
@@ -53,14 +53,14 @@ test('wetAt matches the shader: the GLSL text, run as JavaScript on the same map
   }
 });
 
-test('the land: reliefAt matches the shader, repeats every 200 u, and is exactly flat beside the lane (14 u, or 6 u where a river runs)', () => {
+test('the land: reliefAt matches the shader, repeats every 200 u, and is exactly flat where the game is played', () => {
   for (const id of BIOME_IDS) {
     const surf = BIOMES[id].ground.surface, land = landOf(surf), glsl = runGLSL(RELIEF_GLSL, 'relief, riverSide', { uHills: land.hills, uRiver: land.river });
     for (let i = 0; i < 1200; i++) {
       const x = i * 0.377, z = 30 - (i * 1.137) % 170, y = reliefAt(surf, x, z);
       assert.ok(Math.abs(glsl.relief([x, z]) - y) < 1e-6, `${id} at ${x.toFixed(1)}, ${z.toFixed(1)}`); assert.ok(Math.abs(reliefAt(surf, x + 200, z) - y) < 1e-6, `${id}: not periodic at ${x}, ${z}`);
-      if (z > (surf.water ? -6 : -14)) assert.ok(y === 0, `${id}: ${y} instead of flat at z = ${z}`);
     }
+    for (let i = 0; i < 2000; i++) { const x = i * 0.1, z = WET.laneZ + FLAT * (i % 41 / 20 - 1); assert.ok(reliefAt(surf, x, z) === 0, `${id}: not flat at z = ${z}`); for (const far of [4.6, -4.2]) { const y = reliefAt(surf, x, far); assert.ok(y >= 0 && y <= (surf.swell ?? 0) * 1.5, `${id}: ${y} at z = ${far}`); } } assert.ok(FLAT >= BIOMES[id].lane.width / 2, `${id}: the lane is wider than the flat strip`);
   }
 });
 

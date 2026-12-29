@@ -8,8 +8,12 @@ import { PAINTS, TRAILS } from './cosmetics.js';
 import { cosmetic } from './seed.js';
 import { DIRT } from './textures.js';
 
-const rbox = (w, h, d, mat, x = 0, y = 0, z = 0, r = 0.06) => { const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, r), mat); m.position.set(x, y, z); return m; };
+const rbox = (w, h, d, mat, x = 0, y = 0, z = 0, r = 0.06, n = 2) => { const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, n, r), mat); m.position.set(x, y, z); return m; };
 const sphere = (r, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 14), mat); m.position.set(x, y, z); return m; };
+const bit = (w, h, d, mat, x, y, z) => rbox(w, h, d, mat, x, y, z, Math.min(w, h, d) * 0.3, 1); // a small part: a block with broken edges
+const TURN = { x: [0, 0, Math.PI / 2], y: [0, 0, 0], z: [Math.PI / 2, 0, 0] }, turned = (geo, mat, axis, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.rotation.set(...TURN[axis]); m.position.set(x, y, z); return m; };
+const disc = (r, l, mat, x, y, z, axis = 'x', r1 = r, n = 16) => turned(new THREE.CylinderGeometry(r1, r, l, n), mat, axis, x, y, z); // a round part along an axis
+const ring = (r, t, mat, x, y, z, axis = 'y', n = 20) => { const m = new THREE.Mesh(new THREE.TorusGeometry(r, t, 6, n), mat); if (axis === 'y') m.rotation.x = Math.PI / 2; else if (axis === 'x') m.rotation.y = Math.PI / 2; m.position.set(x, y, z); return m; };
 const TRAIL_N = 28, SKINS = ['robotMetal', 'robotAccent', 'robotDark', 'robotGlass', 'robotEye']; let skins = null; // the skinned geometry per material, shared by every robot
 export const STYLES = { bolt: { label: 'Bolt', head: 'bolt', wide: 1, tall: 1, eye: 1 }, cube: { label: 'Cubo', head: 'cube', wide: 1.1, tall: 0.95, eye: 1.2 }, pip: { label: 'Pip', head: 'pip', wide: 0.9, tall: 0.9, eye: 1.4 }, tank: { label: 'Tank', head: 'tank', wide: 1.2, tall: 1.05, eye: 0.8 } };
 
@@ -33,38 +37,42 @@ export class Robot {
     g.rotation.y = Math.PI / 2 - C.ROBOT_TURN; // faces +x (travel) turned slightly toward the camera
     // Legs (hip at y 0.72, upper 0.36, lower 0.3, foot 0.08)
     this.legs = [-0.2, 0.2].map(x => {
-      const hip = new THREE.Group(); hip.position.set(x, 0.72, 0);
-      hip.add(rbox(0.2, 0.36, 0.2, M.robotDark, 0, -0.17, 0, 0.07), rbox(0.25, 0.2, 0.25, M.robotMetal, 0, -0.14, 0, 0.05), sphere(0.13, M.robotDark, 0, 0, 0));
-      const knee = new THREE.Group(); knee.position.y = -0.36; knee.add(rbox(0.22, 0.32, 0.22, M.robotMetal, 0, -0.14, 0), sphere(0.115, M.robotDark, 0, 0.02, 0), rbox(0.14, 0.14, 0.06, M.robotAccent, 0, 0.0, 0.11, 0.025), rbox(0.3, 0.05, 0.44, M.robotDark, 0, -0.375, 0.06, 0.02));
-      const foot = new THREE.Object3D(); foot.position.set(0, -0.32, 0.06); knee.add(rbox(0.28, 0.12, 0.42, M.robotAccent, 0, -0.32, 0.06, 0.05), foot);
+      const hip = new THREE.Group(), out = Math.sign(x); hip.position.set(x, 0.72, 0); // out: away from the middle
+      hip.add(rbox(0.17, 0.36, 0.17, M.robotDark, 0, -0.17, 0, 0.06), rbox(0.25, 0.2, 0.25, M.robotMetal, 0, -0.15, 0, 0.05), disc(0.125, 0.26, M.robotDark, 0, 0, 0), disc(0.085, 0.03, M.robotAccent, out * 0.14, 0, 0), disc(0.035, 0.05, M.robotMetal, out * 0.145, 0, 0), bit(0.16, 0.05, 0.03, M.robotDark, 0, -0.12, 0.125)); // thigh in a sleeve, hip joint with its cap
+      const knee = new THREE.Group(); knee.position.y = -0.36; knee.add(rbox(0.19, 0.3, 0.19, M.robotDark, 0, -0.14, 0, 0.05), rbox(0.24, 0.23, 0.13, M.robotMetal, 0, -0.17, 0.055, 0.04), bit(0.07, 0.17, 0.03, M.robotDark, 0, -0.17, 0.118), disc(0.1, 0.25, M.robotDark, 0, 0.02, 0), disc(0.055, 0.27, M.robotMetal, 0, 0.02, 0), rbox(0.17, 0.15, 0.07, M.robotAccent, 0, 0.02, 0.105, 0.03), bit(0.09, 0.05, 0.03, M.robotMetal, 0, 0.03, 0.145));
+      for (const k of [-0.055, 0.055]) knee.add(disc(0.026, 0.2, M.robotMetal, k, -0.13, -0.105, 'y', 0.026, 8), disc(0.036, 0.07, M.robotDark, k, -0.2, -0.105, 'y', 0.036, 8)); knee.add(ring(0.1, 0.022, M.robotMetal, 0, -0.27, 0)); // shin guard, knee cap, two pistons at the calf, ankle
+      const foot = new THREE.Object3D(); foot.position.set(0, -0.32, 0.06); knee.add(rbox(0.27, 0.1, 0.4, M.robotAccent, 0, -0.315, 0.055, 0.045), rbox(0.285, 0.085, 0.15, M.robotDark, 0, -0.33, 0.205, 0.04), rbox(0.24, 0.09, 0.1, M.robotDark, 0, -0.3, -0.13, 0.035), rbox(0.3, 0.035, 0.44, M.robotDark, 0, -0.37, 0.06, 0.015, 1), foot, disc(0.04, 0.02, M.robotMetal, out * 0.14, -0.31, 0.03)); for (let k = 0; k < 5; k++) knee.add(bit(0.29, 0.022, 0.045, M.robotDark, 0, -0.389, -0.11 + k * 0.085)); // boot: toe cap, heel, a sole with treads
       hip.add(knee); hip.userData.knee = knee; hip.userData.foot = foot; this.rig.add(hip); return hip; // foot: where the sole is, for the trail
     });
     // Torso
     this.torso = new THREE.Group(); this.torso.position.y = 0.72; this.rig.add(this.torso);
-    this.torso.add(rbox(0.72, 0.68, 0.52, M.robotMetal, 0, 0.36, 0, 0.12));
-    this.torso.add(rbox(0.5, 0.3, 0.06, M.robotAccent, 0, 0.4, 0.26, 0.03));
-    this.torso.add(rbox(0.6, 0.14, 0.44, M.robotDark, 0, 0.0, 0, 0.05), rbox(0.4, 0.34, 0.16, M.robotDark, 0, 0.42, -0.3, 0.05), new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.18, 0.12, 16), M.robotDark).translateY(0.72)); // hips, backpack, neck
-    for (const x of [-0.13, 0.13]) { const e = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.12, 12), M.robotMetal); e.position.set(x, 0.24, -0.35); this.torso.add(e); } for (const [x, y] of [[-0.29, 0.6], [0.29, 0.6], [-0.29, 0.12], [0.29, 0.12]]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.02, 8), M.robotDark); b.rotation.x = Math.PI / 2; b.position.set(x, y, 0.262); this.torso.add(b); } // thrusters, bolts
-    this.chest = new THREE.Mesh(new THREE.CircleGeometry(0.07, 16), M.robotEye); this.chest.position.set(0, 0.4, 0.295); this.torso.add(this.chest); this.lamp = new THREE.Object3D(); this.lamp.position.copy(this.chest.position); this.torso.add(this.lamp); // lamp: where the light on the chest starts
+    const T = this.torso; T.add(rbox(0.72, 0.5, 0.5, M.robotMetal, 0, 0.45, 0, 0.12, 3), rbox(0.56, 0.2, 0.4, M.robotDark, 0, 0.13, 0, 0.07)); for (const y of [0.08, 0.145, 0.21]) T.add(rbox(0.6, 0.04, 0.44, M.robotMetal, 0, y, 0, 0.02, 1)); // rib cage over a waist of three hoops
+    T.add(rbox(0.52, 0.3, 0.07, M.robotAccent, 0, 0.42, 0.245, 0.035), rbox(0.62, 0.09, 0.46, M.robotDark, 0, 0.0, 0, 0.04), rbox(0.14, 0.11, 0.05, M.robotAccent, 0, 0.0, 0.235, 0.02), bit(0.07, 0.05, 0.03, M.robotMetal, 0, 0, 0.262)); // chest plate, belt and buckle
+    T.add(disc(0.112, 0.03, M.robotDark, 0, 0.4, 0.285, 'z'), ring(0.098, 0.02, M.robotMetal, 0, 0.4, 0.298, 'z')); for (const x of [-0.19, 0.19]) for (const y of [0.35, 0.4, 0.45]) T.add(bit(0.075, 0.022, 0.02, M.robotDark, x, y, 0.283)); // the light sits in a ring, vents to either side
+    for (const x of [-1, 1]) { T.add(rbox(0.1, 0.19, 0.3, M.robotMetal, x * 0.315, -0.05, 0, 0.035), bit(0.03, 0.1, 0.2, M.robotAccent, x * 0.362, -0.05, 0), bit(0.03, 0.2, 0.24, M.robotDark, x * 0.355, 0.42, 0.0), bit(0.09, 0.09, 0.3, M.robotMetal, x * 0.21, 0.69, 0.02)); for (const y of [0.24, 0.63]) T.add(disc(0.024, 0.024, M.robotDark, x * 0.29, y, 0.252, 'z', 0.024, 8)); } // hip plates, panels in the flanks, collar, bolts
+    T.add(rbox(0.42, 0.36, 0.12, M.robotDark, 0, 0.43, -0.29, 0.045), bit(0.2, 0.05, 0.05, M.robotMetal, 0, 0.63, -0.33), bit(0.12, 0.22, 0.05, M.robotAccent, 0, 0.44, -0.355), disc(0.18, 0.05, M.robotDark, 0, 0.695, 0, 'y', 0.17, 20), disc(0.12, 0.12, M.robotDark, 0, 0.72, 0, 'y'), ring(0.13, 0.018, M.robotMetal, 0, 0.74, 0)); // backpack with a handle, neck
+    for (const x of [-0.135, 0.135]) T.add(disc(0.075, 0.26, M.robotMetal, x, 0.45, -0.37, 'y', 0.075, 14), disc(0.02, 0.05, M.robotDark, x, 0.61, -0.37, 'y', 0.05, 12), disc(0.078, 0.03, M.robotDark, x, 0.39, -0.37, 'y', 0.078, 14), disc(0.08, 0.1, M.robotMetal, x, 0.27, -0.37, 'y', 0.045, 14), disc(0.062, 0.03, M.robotDark, x, 0.228, -0.37, 'y', 0.05, 14)); // two tanks, each with its thruster
+    this.chest = new THREE.Mesh(new THREE.CircleGeometry(0.07, 16), M.robotEye); this.chest.position.set(0, 0.4, 0.304); this.torso.add(this.chest); this.lamp = new THREE.Object3D(); this.lamp.position.copy(this.chest.position); this.torso.add(this.lamp); // lamp: where the light on the chest starts
     // Arms
     this.arms = [-0.42, 0.42].map(x => {
-      const sh = new THREE.Group(); sh.position.set(x, 0.62, 0); sh.add(sphere(0.1, M.robotDark));
-      sh.add(rbox(0.15, 0.3, 0.15, M.robotDark, 0, -0.17, 0, 0.05), rbox(0.23, 0.17, 0.25, M.robotMetal, Math.sign(x) * 0.03, -0.01, 0, 0.07));
-      const el = new THREE.Group(); el.position.y = -0.32; el.add(rbox(0.14, 0.26, 0.14, M.robotAccent, 0, -0.12, 0), sphere(0.09, M.robotDark, 0, -0.28, 0));
+      const sh = new THREE.Group(), out = Math.sign(x); sh.position.set(x, 0.62, 0); sh.add(sphere(0.1, M.robotDark), rbox(0.13, 0.28, 0.13, M.robotDark, 0, -0.17, 0, 0.045), rbox(0.23, 0.17, 0.26, M.robotMetal, out * 0.035, 0.0, 0, 0.07, 3), bit(0.05, 0.05, 0.27, M.robotAccent, out * 0.09, 0.075, 0), disc(0.045, 0.03, M.robotDark, out * 0.15, -0.01, 0), rbox(0.155, 0.12, 0.155, M.robotMetal, 0, -0.18, 0, 0.035)); // shoulder pad with a stripe, upper arm in a sleeve
+      const el = new THREE.Group(); el.position.y = -0.32; el.add(disc(0.075, 0.16, M.robotDark, 0, 0, 0), disc(0.04, 0.18, M.robotMetal, 0, 0, 0), rbox(0.11, 0.24, 0.11, M.robotDark, 0, -0.1, 0, 0.035), rbox(0.16, 0.16, 0.165, M.robotAccent, 0, -0.13, 0, 0.045), bit(0.03, 0.1, 0.09, M.robotMetal, out * 0.075, -0.13, 0), ring(0.07, 0.018, M.robotMetal, 0, -0.225, 0, 'y', 14), rbox(0.13, 0.09, 0.14, M.robotDark, 0, -0.285, 0, 0.035)); // elbow, gauntlet, and a hand: palm, three fingers half closed, a thumb
+      for (const z of [-0.048, 0, 0.048]) { const f = bit(0.045, 0.085, 0.036, M.robotMetal, out * 0.04, -0.35, z), t = bit(0.04, 0.065, 0.034, M.robotDark, out * 0.012, -0.392, z); f.rotation.z = -out * 0.25; t.rotation.z = -out * 1.1; el.add(f, t); } const th = bit(0.036, 0.08, 0.04, M.robotMetal, -out * 0.045, -0.325, 0.062); th.rotation.set(-0.5, 0, out * 0.3); el.add(th);
       sh.add(el); sh.userData.elbow = el; this.torso.add(sh); return sh;
     });
     // Head
     this.head = new THREE.Group(); this.head.position.y = 0.74; this.torso.add(this.head);
     const dome = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2), M.robotMetal); dome.position.y = 0.12;
-    const heads = { bolt: [new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.24, 24), M.robotMetal), dome, rbox(0.62, 0.1, 0.62, M.robotDark, 0, -0.1, 0, 0.04)],
-      cube: [rbox(0.62, 0.5, 0.58, M.robotMetal, 0, 0.1, 0, 0.08), rbox(0.66, 0.08, 0.62, M.robotAccent, 0, -0.1, 0, 0.03)],
-      pip: [sphere(0.34, M.robotMetal, 0, 0.06, 0), rbox(0.5, 0.08, 0.5, M.robotDark, 0, -0.18, 0, 0.03)],
-      tank: [rbox(0.7, 0.36, 0.5, M.robotDark, 0, 0.04, 0, 0.06), rbox(0.5, 0.12, 0.54, M.robotMetal, 0, 0.28, 0, 0.04), rbox(0.74, 0.08, 0.6, M.robotAccent, 0, -0.14, 0, 0.03)] };
+    const ears = (r, y, mat = M.robotAccent) => [-1, 1].flatMap(k => [disc(0.115, 0.07, M.robotDark, k * r, y, 0), disc(0.085, 0.05, mat, k * (r + 0.035), y, 0), disc(0.035, 0.05, M.robotMetal, k * (r + 0.055), y, 0)]), crest = new THREE.Mesh(new THREE.TorusGeometry(0.303, 0.022, 6, 18, Math.PI * 0.62), M.robotAccent); crest.rotation.set(0, Math.PI / 2, 0); crest.rotation.x = 0; crest.rotation.z = 0; crest.position.y = 0.12; crest.geometry.rotateZ(Math.PI * 0.19); // a raised stripe over the dome, from front to back
+    const heads = { bolt: [new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.24, 24), M.robotMetal), dome, crest, ring(0.303, 0.012, M.robotDark, 0, 0.12, 0, 'y', 28), rbox(0.62, 0.09, 0.6, M.robotDark, 0, -0.1, 0, 0.04), rbox(0.34, 0.07, 0.08, M.robotMetal, 0, -0.1, 0.285, 0.025), ...ears(0.3, 0.03)],
+      cube: [rbox(0.62, 0.5, 0.58, M.robotMetal, 0, 0.1, 0, 0.08, 3), rbox(0.66, 0.08, 0.62, M.robotAccent, 0, -0.1, 0, 0.03), rbox(0.36, 0.04, 0.36, M.robotDark, 0, 0.35, 0, 0.015), ...[-0.24, 0.24].flatMap(x => [-0.2, 0.32].map(y => disc(0.022, 0.02, M.robotDark, x, y + 0.03, 0.29, 'z', 0.022, 8))), ...ears(0.31, 0.08, M.robotDark)],
+      pip: [new THREE.Mesh(new THREE.SphereGeometry(0.34, 28, 20), M.robotMetal).translateY(0.06), ring(0.338, 0.012, M.robotDark, 0, 0.12, 0, 'y', 28), rbox(0.5, 0.08, 0.5, M.robotDark, 0, -0.2, 0, 0.03), ...ears(0.32, 0.06)],
+      tank: [rbox(0.7, 0.36, 0.5, M.robotDark, 0, 0.04, 0, 0.06, 3), rbox(0.5, 0.12, 0.54, M.robotMetal, 0, 0.28, 0, 0.04), rbox(0.74, 0.08, 0.6, M.robotAccent, 0, -0.14, 0, 0.03), disc(0.12, 0.05, M.robotAccent, 0, 0.35, -0.05, 'y'), ...[-0.3, 0.3].flatMap(x => [bit(0.06, 0.2, 0.52, M.robotMetal, x, 0.06, 0)]), ...ears(0.35, 0.04, M.robotMetal)] };
     this.heads = {}; for (const [k, parts] of Object.entries(heads)) { this.heads[k] = new THREE.Group(); this.heads[k].add(...parts); this.head.add(this.heads[k]); } // all four are there; setStyle shrinks three of them to nothing
-    const visor = rbox(0.44, 0.2, 0.1, M.robotGlass ?? M.robotDark, 0, 0.05, 0.255, 0.05); this.head.add(visor); // dark glass the eyes glow through
+    const visor = rbox(0.44, 0.2, 0.1, M.robotGlass ?? M.robotDark, 0, 0.05, 0.255, 0.05); this.head.add(visor, rbox(0.52, 0.055, 0.15, M.robotMetal, 0, 0.165, 0.27, 0.025), rbox(0.5, 0.04, 0.12, M.robotDark, 0, -0.055, 0.265, 0.018)); for (const x of [-0.245, 0.245]) this.head.add(rbox(0.045, 0.2, 0.12, M.robotDark, x, 0.055, 0.262, 0.018)); // in a frame, with a brow over it: // dark glass the eyes glow through
     this.eyes = [-0.12, 0.12].map(x => { const e = new THREE.Group(); e.add(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.04, 16), M.robotEye)); e.rotation.x = Math.PI / 2; e.position.set(x, 0.05, 0.3); this.head.add(e); return e; }); // joints of their own: they blink
     this.antenna = new THREE.Group(); this.antenna.position.y = 0.4; this.head.add(this.antenna);
-    this.antenna.add(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 6), M.robotDark).translateY(0.15));
+    this.antenna.add(new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.024, 0.3, 8), M.robotDark).translateY(0.15), disc(0.055, 0.05, M.robotDark, 0, 0.02, 0, 'y', 0.035, 12), ring(0.028, 0.009, M.robotMetal, 0, 0.09, 0, 'y', 10), ring(0.026, 0.009, M.robotMetal, 0, 0.13, 0, 'y', 10));
     this.ball = new THREE.Group(); this.ball.position.y = 0.32; this.ball.add(sphere(0.06, M.robotEye)); this.antenna.add(this.ball);
     // Foot trail: additive ribbon of the last TRAIL_N foot positions, alpha fading along its length.
     const geo = new THREE.BufferGeometry();

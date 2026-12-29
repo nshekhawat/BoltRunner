@@ -25,10 +25,10 @@ export function boxUV(geo, s = 0.5) {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); return g;
 }
 // Eroded boulder: an icosphere pushed in and out by 3D noise. size = [x, y, z] radii.
-export function rock(mat, size, x = 0, y = 0, z = 0, { seed = 1, detail = 3, amp = 0.8, uv = 0.6 } = {}) {
+export function rock(mat, size, x = 0, y = 0, z = 0, { seed = 1, detail = 3, amp = 0.8, uv = 0.6, facets = false } = {}) { // facets: every face flat, for ice
   const src = new THREE.IcosahedronGeometry(1, detail); src.deleteAttribute('uv'); src.deleteAttribute('normal'); const g = mergeVertices(src, 1e-4), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) { const X = p.getX(i), Y = p.getY(i), Z = p.getZ(i), o = seed * 7.3, r = 1 - amp / 2 + amp * (noise3(X * 1.7 + o, Y * 1.7 + o, Z * 1.7) * 0.7 + noise3(X * 4.3 + o, Y * 4.3, Z * 4.3 + o) * 0.3); p.setXYZ(i, X * r * size[0], Y * r * size[1], Z * r * size[2]); }
-  g.computeVertexNormals(); return mesh(boxUV(g, uv), mat, x, y, z);
+  if (!facets) g.computeVertexNormals(); const G = boxUV(g, uv); if (facets) G.computeVertexNormals(); return mesh(G, mat, x, y, z);
 }
 // A strip of terrain that tiles along x every `len`. height(n, u, d) maps noise lookups to metres; d runs 0 (front edge) → 1 (back edge).
 export function range(mat, { len, depth, nx = 150, nz = 14, height, color, uv = 0.08 }) {
@@ -76,6 +76,11 @@ export function conifer(mat, bark, h, seed = 1) {
 }
 // Billowing column (steam, spores, dust): three crossed cards. The caller animates scale.y / rotation.y.
 export function smoke(mat, w, h, y = 0) { const Q = new Quads(); for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3; Q.add(V(0, 0, 0), V(Math.cos(a) * w / 2, 0, Math.sin(a) * w / 2), V(0, h, 0), V(0, 1, 0)); } const m = Q.mesh(mat, false); m.position.y = y; return m; }
+// A felled trunk along x: ridged bark, a little crooked, its cut ends with rings.
+export function log(mat, r, l, seed = 1, x = 0, y = 0, z = 0) {
+  const g = new THREE.Group(), G = new THREE.CylinderGeometry(r, r, l, 26, 9, true), p = G.attributes.position, o = seed * 5.1; for (let i = 0; i < p.count; i++) { const X = p.getX(i), Y = p.getY(i), Z = p.getZ(i), a = Math.atan2(Z, X), k = 0.9 + 0.1 * Math.abs(Math.sin(a * 6.5 + noise3(Math.cos(a) + o, Y * 1.3, Math.sin(a)) * 2.4)) + 0.13 * (noise3(X * 2 + o, Y * 1.6, Z * 2) - 0.5); p.setXYZ(i, X * k + 0.05 * Math.sin(Y * 2 + o) * r, Y, Z * k); }
+  G.computeVertexNormals(); g.add(mesh(G, mat)); for (const s of [-1, 1]) for (const [k, d] of [[0.93, 0], [0.7, 0.012], [0.44, 0.022], [0.2, 0.032]]) g.add(mesh(new THREE.CylinderGeometry(r * k * 0.97, r * k, 0.03, 20), mat, 0.05 * Math.sin(s * l + o) * r, s * (l / 2 - 0.02 + d), 0)); g.rotation.z = Math.PI / 2; g.position.set(x, y, z); const out = new THREE.Group(); out.add(g); return out;
+}
 // Ribbed succulent body: a capsule whose radius pulses around its axis.
 export function ribbed(mat, r, h, ribs = 11, x = 0, y = 0, z = 0) {
   const pts = [], cap = Math.min(r, h * 0.5); pts.push([r * 0.72, 0]); pts.push([r * 0.95, h * 0.12]); pts.push([r, (h - cap) * 0.55 + h * 0.08]); pts.push([r * 0.97, h - cap]); for (let i = 1; i <= 5; i++) { const a = i / 5 * Math.PI / 2; pts.push([Math.max(0.001, Math.cos(a) * r * 0.97), h - cap + Math.sin(a) * cap]); }
@@ -83,20 +88,37 @@ export function ribbed(mat, r, h, ribs = 11, x = 0, y = 0, z = 0) {
   for (let i = 0; i < p.count; i++) { const X = p.getX(i), Z = p.getZ(i), k = 1 - 0.13 * (0.5 - 0.5 * Math.cos(Math.atan2(Z, X) * ribs)); p.setX(i, X * k); p.setZ(i, Z * k); }
   g.computeVertexNormals(); return mesh(g, mat, x, y, z);
 }
-// Small hatchback: extruded side profile, inset glasshouse, wheels, lamps. ~3.9 × 1.45 × 1.6 u, wheels on y = 0, facing +x.
-export function car(P, M, body) {
-  const g = new THREE.Group(), prof = (pts, d, b, mat) => { const s = new THREE.Shape(); pts.forEach(([x, y], i) => i ? s.lineTo(x, y) : s.moveTo(x, y)); const e = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelSize: b, bevelThickness: b, bevelSegments: 3 }); e.translate(0, 0, -d / 2); return mesh(e, mat); };
-  g.add(prof([[-1.85, 0.34], [1.8, 0.34], [1.88, 0.62], [1.7, 0.8], [0.95, 0.88], [-1.75, 0.92], [-1.88, 0.7]], 1.4, 0.07, body), prof([[-1.55, 0.92], [0.85, 0.9], [0.2, 1.34], [-1.15, 1.36]], 1.12, 0.06, M.glass), prof([[-1.2, 1.37], [0.16, 1.35], [0.1, 1.4], [-1.1, 1.42]], 1.1, 0.03, body));
-  for (const [x, z] of [[-1.15, 0.68], [1.15, 0.68], [-1.15, -0.68], [1.15, -0.68]]) { g.add(P.cyl(0.33, 0.33, 0.24, M.tyre, x, 0.33, z, 16).rotateX(Math.PI / 2), P.cyl(0.19, 0.19, 0.26, M.rim ?? M.glass, x, 0.33, z, 10).rotateX(Math.PI / 2)); }
-  if (M.tail) for (const z of [-0.55, 0.55]) g.add(P.box(0.06, 0.12, 0.28, M.tail, -1.93, 0.74, z), P.box(0.06, 0.12, 0.26, M.lamp, 1.9, 0.66, z));
+// Small hatchback, or a van: an extruded side with open wheel arches, a glasshouse between its posts, doors, mirrors, bumpers and lamps. ~3.9 × 1.45 (van: 1.95) × 1.6 u, wheels on y = 0, facing +x.
+export function car(P, M, body, van = false) {
+  const g = new THREE.Group(), prof = (s, d, b, mat) => { const e = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelSize: b, bevelThickness: b, bevelSegments: 2, curveSegments: 7 }); e.translate(0, 0, -d / 2); return mesh(e, mat); }, line = pts => { const s = new THREE.Shape(); pts.forEach(([x, y], i) => i ? s.lineTo(x, y) : s.moveTo(x, y)); return s; };
+  const side = new THREE.Shape(); side.moveTo(-1.84, 0.36); side.lineTo(-1.6, 0.36); side.absarc(-1.15, 0.36, 0.45, Math.PI, 0, true); side.lineTo(0.7, 0.36); side.absarc(1.15, 0.36, 0.45, Math.PI, 0, true); side.lineTo(1.8, 0.36);
+  for (const [x, y] of van ? [[1.87, 0.6], [1.8, 0.84], [1.3, 1.02], [1.02, 1.12], [0.62, 1.72], [0.4, 1.84], [-1.78, 1.86], [-1.87, 1.76]] : [[1.88, 0.55], [1.84, 0.7], [1.62, 0.82], [0.95, 0.91], [-1.72, 0.95], [-1.88, 0.86]]) side.lineTo(x, y); g.add(prof(side, 1.4, 0.07, body), P.box(3.3, 0.5, 1.1, M.tyre, 0, 0.56, 0));
+  const bar = (x0, y0, x1, y1, z, t, mat) => { const b = P.box(Math.hypot(x1 - x0, y1 - y0), t, 0.05, mat, (x0 + x1) / 2, (y0 + y1) / 2, z); b.rotation.z = Math.atan2(y1 - y0, x1 - x0); g.add(b); }, S = [-1, 1];
+  if (van) { for (const s of S) { g.add(mesh(new THREE.ShapeGeometry(line(s > 0 ? [[0.12, 1.12], [0.9, 1.12], [0.56, 1.64], [0.12, 1.68]] : [[0.12, 1.68], [0.56, 1.64], [0.9, 1.12], [0.12, 1.12]])).rotateY(0), M.glass, 0, 0, s * 0.782)); if (s < 0) g.children.at(-1).geometry.index.array.reverse(); bar(-0.02, 0.45, -0.02, 1.76, s * 0.76, 0.025, M.tyre); bar(-1.05, 1.3, 0.02, 1.3, s * 0.765, 0.03, M.tyre); }
+    const w = P.box(0.03, 0.74, 1.26, M.glass, 0.86, 1.42, 0); w.rotation.z = 0.59; g.add(w); }
+  else { g.add(prof(line([[-1.6, 0.93], [0.85, 0.9], [0.2, 1.34], [-1.2, 1.36]]), 1.1, 0.06, M.glass), prof(line([[-1.28, 1.36], [0.2, 1.345], [0.1, 1.41], [-1.18, 1.43]]), 1.1, 0.04, body)); for (const s of S) { bar(0.9, 0.9, 0.2, 1.38, s * 0.6, 0.07, body); bar(-0.42, 0.9, -0.42, 1.38, s * 0.612, 0.08, body); bar(-1.7, 0.92, -1.22, 1.4, s * 0.6, 0.13, body); } }
+  for (const s of S) { for (const x of van ? [0.98] : [0.72, -0.42]) bar(x, 0.42, x, van ? 1.1 : 0.9, s * 0.757, 0.022, M.tyre); bar(-0.72, 0.4, 0.72, 0.4, s * 0.75, 0.09, M.tyre); g.add(P.box(0.16, 0.035, 0.05, M.rim ?? M.tyre, -0.24, van ? 0.98 : 0.8, s * 0.785), P.box(0.12, 0.13, 0.2, body, van ? 1.02 : 0.78, van ? 1.22 : 0.98, s * 0.86)); }
+  g.add(P.box(0.14, 0.17, 1.56, M.tyre, 1.86, 0.42, 0), P.box(0.14, 0.17, 1.56, M.tyre, -1.86, 0.44, 0), P.box(0.05, 0.12, 0.76, M.tyre, 1.905, 0.64, 0), P.box(0.03, 0.1, 0.42, M.rim ?? M.glass, -1.95, 0.6, 0));
+  for (const x of [-1.15, 1.15]) for (const s of S) { const z = s * 0.67, W = new THREE.LatheGeometry([[0.2, -0.12], [0.31, -0.12], [0.345, -0.08], [0.345, 0.08], [0.31, 0.12], [0.2, 0.12]].map(p => new THREE.Vector2(...p)), 18); W.rotateX(Math.PI / 2); g.add(mesh(W, M.tyre, x, 0.345, z), P.cyl(0.21, 0.21, 0.14, M.tyre, x, 0.345, z, 14).rotateX(Math.PI / 2)); for (let k = 0; k < 5; k++) { const b = P.box(0.4, 0.06, 0.03, M.rim ?? M.glass, x, 0.345, z + s * 0.08); b.rotation.z = k * Math.PI / 5; g.add(b); } }
+  if (M.tail) for (const z of [-0.6, 0.6]) g.add(P.box(0.06, van ? 0.26 : 0.13, 0.24, M.tail, -1.94, 0.78, z), P.box(0.07, 0.13, 0.28, M.lamp, 1.88, 0.68, z));
   g.traverse(o => { if (o.isMesh && o.material !== body) o.castShadow = false; }); return g; // the body alone throws the whole shadow
 }
 
-// Soft dark patch on the ground under a prop: as wide as what touches the ground, plus a share of what hangs over it (crowns take the light of the sky). y, dx, dz: height and slope of the ground there.
+// A handful of stones, clods or lumps of snow, half sunk in: n of them within `wide` u, r = largest radius.
+export function pebbles(mat, n, r, wide, seed = 1, flat = 0.6) { const g = new THREE.Group(), R = seeded(seed * 71 + 5); for (let i = 0; i < n; i++) { const k = r * (0.3 + 0.7 * R() ** 2), a = R() * 6.283, d = Math.sqrt(R()) * wide; g.add(rock(mat, [k, k * flat, k * (0.7 + R() * 0.3)], Math.cos(a) * d, k * flat * 0.25, Math.sin(a) * d, { seed: seed + i * 3, detail: k > 0.23 ? 2 : 1, amp: 0.7, uv: 1.2 })); g.children.at(-1).rotation.y = R() * 6.283; } return g; }
+// A feathered wing: a flat plate that grows thinner outward and ends in fingers. It lies in the x-z plane, from z = 0 (the shoulder) to z = side × long, with its front edge toward −x.
+export function wing(mat, wide, long, side = 1, fingers = 5, thick = 0.035) {
+  const s = new THREE.Shape(), w = wide / 2; s.moveTo(-w * 0.8, 0); s.quadraticCurveTo(-w * 1.25, long * 0.45, -w * 0.55, long * 0.82); for (let i = 0; i < fingers; i++) { const t = i / (fingers - 1), x = -w * 0.55 + t * w * 1.55, y = long * (1 - 0.42 * t * t); s.lineTo(x + w * 0.08, y); s.lineTo(x + w * 0.24, y - long * 0.02); if (i < fingers - 1) s.lineTo(x + w * 0.27, y - long * (0.2 + 0.05 * i)); } s.lineTo(w * 0.8, 0);
+  const g = new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.01, bevelSegments: 1, curveSegments: 5 }).translate(0, 0, -thick / 2).rotateX(Math.PI / 2), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) * (1.3 - p.getZ(i) / long) + 0.12 * long * Math.sin(p.getZ(i) / long * 2.6)); // arched
+  if (side < 0) { g.scale(1, 1, -1); for (const a of ['position', 'uv']) { const q = g.attributes[a], k = q.itemSize, A = q.array; for (let i = 0; i < q.count; i += 3) for (let c = 0; c < k; c++) { const t = A[(i + 1) * k + c]; A[(i + 1) * k + c] = A[(i + 2) * k + c]; A[(i + 2) * k + c] = t; } } }
+  g.computeVertexNormals(); return mesh(g, mat);
+}
+
+// Soft dark patch on the ground under a prop: as wide as what touches the ground, plus a share of what hangs over it (crowns take the light of the sky). at(x, z): height of the ground; n × n cells follow it.
 const _p = new THREE.Vector3();
-export function groundShade(mat, prop, y = 0, dx = 0, dz = 0) {
+export function groundShade(mat, prop, at, n = 1) {
   const foot = new THREE.Box2(), all = new THREE.Box2(), c = new THREE.Vector2(), a = new THREE.Vector2(), b = new THREE.Vector2(); prop.updateMatrixWorld(true);
   prop.traverse(o => { if (!o.isMesh || o.name || o.material.transparent) return; const q = o.geometry.attributes.position; for (let i = 0; i < q.count; i++) { _p.fromBufferAttribute(q, i).applyMatrix4(o.matrixWorld); c.set(_p.x, _p.z); all.expandByPoint(c); if (_p.y < prop.position.y + 0.5) foot.expandByPoint(c); } });
-  if (foot.isEmpty()) return null; foot.getSize(a); all.getSize(b); foot.getCenter(c);
-  const m = mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat, c.x, y + 0.02, c.y, false); m.scale.set(0.5 + a.x + Math.min(1.2, a.x * 0.6) + (b.x - a.x) * 0.3, 1, 0.5 + a.y + Math.min(1.2, a.y * 0.6) + (b.y - a.y) * 0.3); m.rotation.set(-Math.atan(dz), 0, Math.atan(dx)); return m;
+  if (foot.isEmpty()) return null; foot.getSize(a); all.getSize(b); foot.getCenter(c); const w = 0.5 + a.x + Math.min(1.2, a.x * 0.6) + (b.x - a.x) * 0.3, d = 0.5 + a.y + Math.min(1.2, a.y * 0.6) + (b.y - a.y) * 0.3;
+  const g = new THREE.PlaneGeometry(w, d, n, n).rotateX(-Math.PI / 2).translate(c.x, 0, c.y), P = g.attributes.position; for (let i = 0; i < P.count; i++) P.setY(i, at(P.getX(i), P.getZ(i)) + 0.025); return mesh(g, mat, 0, 0, 0, false);
 }

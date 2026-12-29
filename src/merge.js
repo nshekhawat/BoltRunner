@@ -7,12 +7,26 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), KEEP = ['position', 'normal', 'uv'];
 function normalise(geo, colors) {
-  let g = geo.index ? geo.toNonIndexed() : geo.clone();
+  const g = geo.clone();
   for (const k of Object.keys(g.attributes)) if (!KEEP.includes(k) && !(colors && k === 'color')) g.deleteAttribute(k);
   if (!g.attributes.normal) g.computeVertexNormals();
   if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
   if (colors && !g.attributes.color) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));
-  g.clearGroups(); return g;
+  g.clearGroups(); return g.index ? g : weld(g);
+}
+// Gives a geometry without an index one: corners that agree in every attribute, to the last bit, become one vertex. The GPU then works each
+// out once, not once per triangle around it (six times on a rock). three's mergeVertices does the same through strings, about ten times slower.
+function weld(g) {
+  const n = g.attributes.position.count, A = Object.values(g.attributes).map(({ array, itemSize }) => ({ from: new Uint32Array(new Float32Array(array).buffer), itemSize })), mask = (2 << Math.ceil(Math.log2(n + 1))) - 1;
+  const slot = new Int32Array(mask + 1).fill(-1), keep = new Uint32Array(n), index = new Uint32Array(n); let count = 0;
+  const same = (i, j) => { for (const { from, itemSize } of A) for (let k = 0; k < itemSize; k++) if (from[i * itemSize + k] !== from[j * itemSize + k]) return false; return true; };
+  for (let i = 0; i < n; i++) {
+    let h = 0; for (const { from, itemSize } of A) for (let k = 0; k < itemSize; k++) { h = Math.imul(h ^ from[i * itemSize + k], 0x9e3779b1); h ^= h >>> 15; }
+    let at = h & mask; while (slot[at] >= 0 && !same(keep[slot[at]], i)) at = (at + 1) & mask;
+    if (slot[at] < 0) { slot[at] = count; keep[count++] = i; } index[i] = slot[at];
+  }
+  for (const k of Object.keys(g.attributes)) { const { array, itemSize } = g.attributes[k], out = new Float32Array(count * itemSize); for (let i = 0; i < count; i++) for (let c = 0; c < itemSize; c++) out[i * itemSize + c] = array[keep[i] * itemSize + c]; g.setAttribute(k, new THREE.BufferAttribute(out, itemSize)); }
+  return g.setIndex(new THREE.BufferAttribute(index, 1));
 }
 // Doubles a merged strip along x so a single mesh wraps seamlessly: content [period][period], shifted back by `len` when it scrolls past.
 // Unmerged (named) children get a shifted clone. Returns root.

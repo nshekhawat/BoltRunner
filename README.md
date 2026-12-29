@@ -241,7 +241,7 @@ The contract (`SCHEMA` in `schema.js`):
                                                //   optional: aurora, cover (cloud amount), lamps (light cones, 0 to 1), fill (moonlight on obstacles only), sunAz. The camera sees azimuths from about 0.02 to 1.40: 0.5 puts the sun in the picture
   *makeMaterials(ctx),                         // generator: `yield` between expensive textures; returns the material bag M
   ground:   { *field(o, S), bump, levels,      // one height field for 10 × 10 u of ground: fill o.H (height), o.C (colour), o.Q (roughness). Everything else is derived from it (src/ground.js)
-              surface: { relief?, gain?, damp?, wetTint?, mirror?, water? } },  // hills beside the track (u), brightness, how dark damp ground gets, tint of the water, wet-street reflection, a river beside the track
+              surface: { relief?, swell?, gain?, damp?, wetTint?, mirror?, water? } },  // far hills (u), mounds right beside the track (u), brightness, how dark damp ground gets, tint of the water, wet-street reflection, a river beside the track
   lane:     { *field(o, W, H, w), bump, levels, width, turn? },  // the same for the strip along the lane (ruts, tread, road markings), with cover in o.A
   parallax: [ { makeLayer(ctx, M, i), speedFactor, y, z, len, front?, update?(layer, dt, t) }, ... ],  // ≥ 3, nearest first. front: how far the nearest begins in front of its z, for the motion blur
   props:    [ { make(ctx, M, i), every: [min, max], z: [min, max], scale?, cover?, shade?, gaps?, update?(g, dt, t) }, ... ],  // every: gap along the track (u). shade: height of the dark patch beneath. gaps: sunbeams fall through the gaps between these
@@ -278,7 +278,7 @@ Rules the engine enforces for you:
 - `userData.noOutline` skips the rim outline (in `palette.rim`) for a mesh. Outlines are only drawn in High-Contrast Mode, except
   the thin one around the pickup's core and ring.
 - `ctx.geo` has the natural shapes: `rock`, `range` (tileable mountain strip), `crown` / `tuft` / `conifer` (foliage cards),
-  `ribbed`, `smoke`, `car`; `ctx.leafy(map, { wind, glow })` is the matching foliage material, and `glow: [r, g, b]` is the colour of a leaf with
+  `ribbed`, `pebbles`, `log`, `wing`, `smoke`, `car`; `ctx.street` has the built ones (`house`, `tower`, `shopBay`, `pavement`, `furniture`, `lathe`, …). `ctx.leafy(map, { wind, glow })` is the matching foliage material, and `glow: [r, g, b]` is the colour of a leaf with
   the sun behind it. `cover: true` props are hidden on Low.
 - Everything the instance creates is disposed on switch; `renderer.info.memory` returns to
   the same numbers.
@@ -409,11 +409,11 @@ src/audio.js        Web Audio synth SFX, impact timbres, music presets
 src/hud.js          DOM HUD, power ring, sticker page
 src/store.js        localStorage persistence (versioned key)
 src/debug.js        contrast and readability tests
-src/biomes/         schema.js, registry.js, index.js (loader/disposal), geo.js (eroded rock, mountains, foliage cards, car), desert.js, city.js, jungle.js, frostpeak.js
+src/biomes/         schema.js, registry.js, index.js (loader/disposal), geo.js (eroded rock, mountains, foliage cards, car, wings, logs), street.js (houses, shops, street furniture), desert.js, city.js, jungle.js, frostpeak.js
 test/               node:test unit tests
 check.mjs           headless Chrome harness
 perf/               bench.mjs (benchmark), verify.mjs (checks in the real game), baselines and results
-docs/gfx/           before and after pictures of the graphics pass
+docs/gfx/           before and after pictures of the graphics pass, and shapes-*: the same worlds in plain grey, old and new
 ```
 
 ## Performance
@@ -484,6 +484,12 @@ The picture to aim for is late afternoon in a real place: a low warm sun ahead o
 behind, a river holding the sky. Sunset Canyon and Temple Jungle open like that, Neon City at night and Frost Peak at noon; the setting
 Mood gives any hour to any world. All of it is generated in code. Most of it lives in the normal materials (`patch()` in `src/textures.js`
 adds to three's own shaders), so every tier gets it without an extra pass; only High adds full-screen passes (`src/post.js`).
+
+**Shapes come first.** Every world, obstacle and the robot is modelled so that it still reads in plain grey, with no colour, texture or light effect
+to help it: windows are set into the wall and have sills, a shop has a room behind its glass, the robot has joints, boots and hands, and the land
+rises and falls beside the track. A texture only adds what is too small to model. Look at a new shape in grey before colouring it. Two rules keep the
+game itself out of it: the ground stays exactly flat within `FLAT` (2.4 u, `src/ground.js`) of the lane, and an obstacle is always fitted to the box
+of its archetype, so jumps and collisions do not depend on how it looks.
 
 | | Feature | Where | High | Medium | Low |
 |---|---|---|---|---|---|
@@ -578,6 +584,23 @@ one at a time; differences below 0.1 ms are noise:
 | Motion blur at top speed (11) | 0.3 |
 | Bloom (12) | under 0.1; tone curve and grain are part of the last pass and were not measured apart |
 | **The whole frame** | **4.8 (before: 3.7)** |
+
+### Results of the shapes pass
+
+December 2026, the pass after the graphics pass, against the build before it, both measured on the same evening. Apple M3, 1280×720, vsync, 6 s per
+world. `work` is ms per frame at the GPU's full clock, old / new; no frame took longer than 16.8 ms in either, in Journey and Echo Run (new build) neither:
+
+| | desert | city | jungle | frost |
+|---|---|---|---|---|
+| High | 3.5 / 3.8 | 3.5 / 4.3 | 5.0 / 5.5 | 3.7 / 4.0 |
+| Medium | 1.6 / 1.8 | 1.6 / 2.4 | 2.4 / 2.8 | 1.8 / 2.2 |
+| Low | 1.1 / 1.3 | 0.9 / 1.5 | 1.5 / 1.7 | 1.2 / 1.4 |
+
+- The worlds draw 1.3 to 2 times as many triangles as before in nature and 4 times as many in Neon City. `mergeStatic` now shares corners between
+  triangles (`weld()` in `src/merge.js`), which cuts the vertices by a third to a half.
+- Draw calls stay within budget on every tier. The GPU p95 does not: High is over its 15 ms in every world, as it already was, and Medium is about
+  1.5 to 2 ms over its limit in Neon City and Temple Jungle.
+- In `docs/gfx/`, `shapes-*` show each world in grey and in colour, the old build on the left.
 
 ### Results of the realism pass
 

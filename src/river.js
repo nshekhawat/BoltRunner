@@ -13,7 +13,7 @@ export class River {
     this.renderer = renderer; this.scene = scene; this.camera = camera; this.target = m.getRenderTarget(); this.eye = m.getReflectionCamera(camera); this.scale = 0; this.half = 1; this._size = new THREE.Vector2(); this._view = new THREE.Matrix4(); this._lift = new THREE.Matrix4();
     this.mirror = m.onBeforeRender; m.onBeforeRender = () => {}; // three would draw the reflection in the middle of the main pass, and High's multisampled picture would have to be stored and loaded again. draw() does it before that pass instead
     m.material = new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.16, metalness: 0 });
-    this.uniforms = m.material.userData.uniforms = { uHills: { value: new THREE.Vector3() }, uRiver: { value: new THREE.Vector4() }, uMirrorMap: tDiffuse, uMirrorMatrix: textureMatrix, uRows: { value: new THREE.Vector2(0, 1) }, uPlanar: { value: 0 } };
+    this.uniforms = m.material.userData.uniforms = { uHills: { value: new THREE.Vector4() }, uRiver: { value: new THREE.Vector4() }, uMirrorMap: tDiffuse, uMirrorMatrix: textureMatrix, uRows: { value: new THREE.Vector2(0, 1) }, uPlanar: { value: 0 } };
     injectHC(m.material, 'water'); m.rotation.x = -Math.PI / 2; m.matrixAutoUpdate = false; m.receiveShadow = true; m.renderOrder = -4.5; m.visible = false; scene.add(m); // after the opaque banks, before the lane and everything else that is see-through
   }
   setBiome(def) {

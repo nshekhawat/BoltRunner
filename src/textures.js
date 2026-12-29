@@ -2,7 +2,7 @@
 // Biome-specific textures live in src/biomes/*.js and are built through the ctx these helpers form.
 import * as THREE from 'three';
 import { CONFIG as C } from './config.js';
-import { TILE, WET, WET_GLSL, RELIEF_GLSL, landOf, slowNoise } from './ground.js';
+import { TILE, WET, GRID, WET_GLSL, RELIEF_GLSL, landOf, slowNoise } from './ground.js';
 
 // ---- High-Contrast Mode ----------------------------------------------------
 // Shared uniforms: scenery materials desaturate by `desat`, obstacle/pickup materials gain `sat` extra saturation. Applied after
@@ -61,7 +61,7 @@ const GROUND_MAPS = lane => `
   if (gCut > 0.0) { gC = mix(gC, texture2D(map, gB), gCut); gP = mix(gP, texture2D(roughnessMap, gB), gCut); gM = texture2D(normalMap, gB).xyz * 2.0 - 1.0; } // (on the border of a branch a pixel may pick a wrong mip level, with almost no weight)
   gN = mix(${lane ? 'gN, vec3(gM.x, -gM.y, gM.z)' : 'vec3(0.8 * gN.x + 0.6 * gN.y, 0.8 * gN.y - 0.6 * gN.x, gN.z), vec3(0.8 * gM.x - 0.6 * gM.y, 0.6 * gM.x + 0.8 * gM.y, gM.z)'}, gCut); // each cut's bumps turned back into the world's axes
   float gFord = groundFord(vWPos.x + uScroll, gMid, uFords), gLevel = groundLevel(groundRegion(gSlow, gMid), gFord, uLevels.xy), gOver = gLevel - gP.b, gWet = groundWet(gOver, uLevels.z, 1.5 * fwidth(gOver)), gDamp = smoothstep(0.0, 0.24, gLevel + 0.17 - gP.b), gNear = smoothstep(-5.2, -2.4, vWPos.z);
-  ${lane ? '' : 'float gHill = smoothstep(0.1, 0.4, vWPos.y); gWet *= 1.0 - gHill; gDamp *= 1.0 - 0.6 * gHill; // water does not stand on a slope\n  if (uRiver.w > 0.0) { gWet = max(gWet, 1.0 - smoothstep(uRiver.z + 0.01, uRiver.z + 0.07, vWPos.y)); gDamp = max(gDamp, 1.0 - smoothstep(uRiver.z + 0.05, -0.02, vWPos.y)); } // the banks of the river: wet at the water, damp up to the top'}
+  ${lane ? '' : 'float gHill = smoothstep(0.04, 0.2, vWPos.y); gWet *= 1.0 - gHill; gDamp *= 1.0 - 0.6 * gHill; // water does not stand on a slope\n  if (uRiver.w > 0.0) { gWet = max(gWet, 1.0 - smoothstep(uRiver.z + 0.01, uRiver.z + 0.07, vWPos.y)); gDamp = max(gDamp, 1.0 - smoothstep(uRiver.z + 0.05, -0.02, vWPos.y)); } // the banks of the river: wet at the water, damp up to the top'}
   vec4 gFine = texture2D(uNoise, vec2(3.3 * gU.x - 4.4 * gU.y, 4.4 * gU.x + 3.3 * gU.y)); float gClose = smoothstep(24.0, 9.0, distance(vWPos, cameraPosition)); gN.xy += (gFine.rg - 0.5) * 0.7 * gClose; gC.rgb *= 1.0 + (0.44 * gFine.g - 0.22) * gClose; ${lane ? '' : `gN.xy *= mix(${C.LOW_SUN_BUMP.toFixed(2)}, 1.0, smoothstep(0.12, 0.5, abs(uSunDir.y)));`} // a third, fine octave: crisp grain at the player's feet. It repeats every 1.8 u, so it must be gone before a low sun can draw it as a grid
   float gShine = uMirror > 0.0 ? gWet * (1.0 - 0.88 * gNear) : gWet;                      // a mirroring street stays matte where the game is played: no glare under obstacles
   gC.rgb *= 0.62 + 0.76 * mix(gSlow.r, gMid.r, 0.35);
@@ -116,13 +116,13 @@ function patch(shader, material, kind) {
   }
   if (ground) {
     const lane = kind === 'lane';
-    const land = landOf(G); Object.assign(U, { uNoise: ATM.noise, uScroll: ATM.scroll, uHills: { value: new THREE.Vector3(...land.hills) }, uRiver: { value: new THREE.Vector4(...land.river) }, uFords: { value: new THREE.Vector3(...(G.water?.fords ?? [0, 0, 0])) }, uLevels: { value: new THREE.Vector3(G.levels[0], G.levels[1], G.levels[2] ?? WET.film) }, uLane: { value: new THREE.Vector4(WET.laneZ, G.width ?? 1, ...(G.turn ?? WET.turn)) }, uDamp: { value: G.damp ?? 0 }, uWetTint: { value: new THREE.Color(G.wetTint ?? 0x808080) }, uMirror: { value: G.mirror ?? 0 } });
+    const land = landOf(G); Object.assign(U, { uNoise: ATM.noise, uScroll: ATM.scroll, uHills: { value: new THREE.Vector4(...land.hills) }, uRiver: { value: new THREE.Vector4(...land.river) }, uFords: { value: new THREE.Vector3(...(G.water?.fords ?? [0, 0, 0])) }, uLevels: { value: new THREE.Vector3(G.levels[0], G.levels[1], G.levels[2] ?? WET.film) }, uLane: { value: new THREE.Vector4(WET.laneZ, G.width ?? 1, ...(G.turn ?? WET.turn)) }, uDamp: { value: G.damp ?? 0 }, uWetTint: { value: new THREE.Color(G.wetTint ?? 0x808080) }, uMirror: { value: G.mirror ?? 0 } });
     if (!lane) {
       v = put(v, 'void main() {', 'uniform float uScroll;' + RELIEF_GLSL, false);
       v = put(v, '#include <beginnormal_vertex>', `
-        vec2 rP = (modelMatrix * vec4(position, 1.0)).xz + vec2(uScroll, 0.0); float rH = relief(rP);
-        objectNormal = normalize(vec3(rH - relief(rP + vec2(1.0, 0.0)), relief(rP + vec2(0.0, 1.0)) - rH, 1.0));`);
-      v = put(v, '#include <begin_vertex>', '\n transformed.z += rH;');
+        float rS = mod(uScroll, ${GRID.toFixed(1)}); vec2 rP = (modelMatrix * vec4(position, 1.0)).xz + vec2(uScroll - rS, 0.0); float rH = relief(rP); // the mesh moves along with the ground for up to one cell, then steps back by exactly one: its corners stay on the same spots of the land
+        objectNormal = normalize(vec3(relief(rP - vec2(0.4, 0.0)) - relief(rP + vec2(0.4, 0.0)), relief(rP + vec2(0.0, 0.4)) - relief(rP - vec2(0.0, 0.4)), 0.8));`);
+      v = put(v, '#include <begin_vertex>', '\n transformed.x -= rS; transformed.z += rH;');
     }
     v = put(v, '#include <shadowmap_vertex>', `
       #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0

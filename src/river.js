@@ -40,7 +40,7 @@ export class River {
   rows() {
     const e = this._view.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).elements, l = this.lift().elements, { y, z } = this.mesh.position, near = this.camera.position.z > z ? -7.5 : 7.5; let lo = 1, hi = -1;
     for (let k = 0; k < 3; k++) {
-      if (k === 2 && (lo > 1 || hi < -1 || lo > hi)) return false;
+      if (k === 2 && (lo > 1 || hi <= -1 || lo > hi)) return false;
       const q = k ? near : -near, W0 = k < 2 ? 1 : l[7] * q + l[15], Z = z - (k < 2 ? q : (l[5] * q + l[13]) / W0), X = e[4] * y + e[8] * Z + e[12], Y = e[5] * y + e[9] * Z + e[13], W = e[7] * y + e[11] * Z + e[15];
       for (let i = 0; i < 4; i++) { // where the line crosses the left and the right border of the picture, and its two ends
         const s = i & 1 ? 1 : -1, end = k < 2 ? s * 200 : (l[0] * s * 200 + l[4] * q + l[12]) / W0, x = i < 2 ? -(X - s * W) / (e[0] - s * e[3]) : end, w = W + e[3] * x; if (k && w < 0.1) lo = -1; // the eye is above the water, whose near edge is out of sight below it

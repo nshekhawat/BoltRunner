@@ -52,19 +52,20 @@ class BloomPass extends Pass {
 class RayPass extends Pass {
   constructor(camera) {
     super(); this.needsSwap = false; this.camera = camera; this.share = 0; this._v = new THREE.Vector3(); this.fsq = new FullScreenQuad(); this.target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, format: THREE.RedFormat, depthBuffer: false });
-    this.fsq.material = this.material = screen({ depthMap: { value: null }, sun: { value: new THREE.Vector2() }, aspect: { value: 1 } }, `uniform sampler2D depthMap; uniform vec2 sun; uniform float aspect; varying vec2 vUv;
+    this.fsq.material = this.material = screen({ depthMap: { value: null }, sun: { value: new THREE.Vector2() }, span: { value: new THREE.Vector2() } }, `uniform sampler2D depthMap; uniform vec2 sun, span; varying vec2 vUv;
       void main() {
-        vec2 d = vUv - sun, far = d * vec2(aspect, 1.0), q = mod(floor(gl_FragCoord.xy), 2.0); float first = (q.x * 2.0 + q.y * 3.0 - 4.0 * q.x * q.y) * 0.25 + 0.125, open = 0.0;
+        vec2 d = vUv - sun, far = d * span, q = mod(floor(gl_FragCoord.xy), 2.0); float first = (q.x * 2.0 + q.y * 3.0 - 4.0 * q.x * q.y) * 0.25 + 0.125, open = 0.0;
         for (int i = 0; i < ${C.RAY_TAPS}; i++) { float t = (float(i) + first) / ${C.RAY_TAPS.toFixed(1)}; open += step(0.99999, texture2D(depthMap, sun + d * t * t).r); }
         gl_FragColor = vec4(open / ${C.RAY_TAPS.toFixed(1)} / (1.0 + 2.0 * dot(far, far)), 0.0, 0.0, 1.0); // air scatters light mostly forward: brightest around the sun
       }`);
   }
   get texture() { return this.target.texture; }
-  setSize(w, h) { this.target.setSize(Math.max(1, Math.round(w * C.RAY_SCALE)), Math.max(1, Math.round(h * C.RAY_SCALE))); this.material.uniforms.aspect.value = w / h; }
+  setSize(w, h) { this.target.setSize(Math.max(1, Math.round(w * C.RAY_SCALE)), Math.max(1, Math.round(h * C.RAY_SCALE))); }
   // dir: toward the sun. Returns how much it counts: 1 while it is in the picture, fading to 0 on its way out.
   aim(dir) {
     const P = this.camera.projectionMatrix.elements, v = this._v.copy(dir).transformDirection(this.camera.matrixWorldInverse); if (v.z > -0.05) return this.share = 0;
-    const x = v.x / -v.z * P[0], y = v.y / -v.z * P[5]; this.material.uniforms.sun.value.set(x * 0.5 + 0.5, y * 0.5 + 0.5); return this.share = 1 - THREE.MathUtils.smoothstep(Math.max(Math.abs(x), Math.abs(y)), 1, 1.5);
+    const x = v.x / -v.z * P[0], y = v.y / -v.z * P[5], U = this.material.uniforms; U.sun.value.set(x * 0.5 + 0.5, y * 0.5 + 0.5); U.span.value.set(2 / P[0], 2 / P[5]); // rays fade by angle, not by share of the picture: a phone held upright takes in three times the height
+    return this.share = 1 - THREE.MathUtils.smoothstep(Math.max(Math.abs(x), Math.abs(y)), 1, 1.5);
   }
   render(renderer, _, scene) { if (!this.share) return; this.material.uniforms.depthMap.value = scene.depthTexture; renderer.setRenderTarget(this.target); this.fsq.render(renderer); }
 }

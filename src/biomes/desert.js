@@ -48,7 +48,7 @@ export default {
   },
 
   ground: { // wind-rippled sand with pebbles; a few damp patches
-    surface: { relief: 2.6, gain: 1.3, wetTint: 0x64584a, damp: 0.4 }, bump: 0.26, levels: [-0.6, 0.2],
+    surface: { relief: 2.6, gain: 1.3, wetTint: 0x64584a, damp: 0.4 }, bump: 0.26, levels: [-0.6, 0.3],
     *field(o, S) {
       const grain = computeNoise(S, { scale: 64, octaves: 3, seed: 11 }), wide = computeNoise(S, { scale: 3, octaves: 4, seed: 12 }), bend = computeNoise(S, { scale: 4, octaves: 3, seed: 13 }), sand = warp(computeNoise(S, { scale: 6, octaves: 5, seed: 3 }), wide, bend, S, 0.45); yield; // bent: a low sun shows every straight line
       const peb = scatter(S, S, TILE, TILE, 74, 260, 0.018, 0.09, 1.3); yield;
